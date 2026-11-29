@@ -25,10 +25,11 @@ class GeoPoint {
 }
 
 class TariffQuote {
-  TariffQuote(this.tariffId, this.name, this.sum);
+  TariffQuote(this.tariffId, this.name, this.sum, this.car);
   final int tariffId;
   final String name;
   final num? sum;
+  final String car; // spark | cobalt | labo | ""
 }
 
 class OrderStatus {
@@ -117,7 +118,8 @@ class Api {
     final list = (data['tariffs'] as List<dynamic>? ?? <dynamic>[]);
     return list.map((dynamic e) {
       final m = e as Map<String, dynamic>;
-      return TariffQuote(m['tariff_id'] as int, m['name'] as String, m['sum'] as num?);
+      return TariffQuote(m['tariff_id'] as int, m['name'] as String, m['sum'] as num?,
+          (m['car'] as String?) ?? '');
     }).toList();
   }
 

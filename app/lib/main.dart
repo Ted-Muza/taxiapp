@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'home_page.dart';
 import 'login_page.dart';
 import 'order_page.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,12 +27,9 @@ class TaxiApp extends StatelessWidget {
       start = const HomePage();
     }
     return MaterialApp(
-      title: 'Taksi',
+      title: 'Tarvuz Taxi',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0B6B4F)),
-        useMaterial3: true,
-      ),
+      theme: buildTheme(),
       home: start,
     );
   }

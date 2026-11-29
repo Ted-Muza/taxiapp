@@ -17,6 +17,13 @@ class AppState {
   String lang = 'uz';
   int? activeOrderId;
 
+  /// Данные активного заказа для экрана статуса.
+  String orderFrom = '';
+  String orderTo = '';
+  String orderTariff = '';
+  double? orderLat;
+  double? orderLon;
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
@@ -24,6 +31,11 @@ class AppState {
     phone = _prefs.getString('phone') ?? '';
     lang = _prefs.getString('lang') ?? 'uz';
     activeOrderId = _prefs.getInt('activeOrderId');
+    orderFrom = _prefs.getString('orderFrom') ?? '';
+    orderTo = _prefs.getString('orderTo') ?? '';
+    orderTariff = _prefs.getString('orderTariff') ?? '';
+    orderLat = _prefs.getDouble('orderLat');
+    orderLon = _prefs.getDouble('orderLon');
   }
 
   bool get loggedIn => token.isNotEmpty && serverUrl.isNotEmpty;
@@ -56,5 +68,19 @@ class AppState {
     } else {
       await _prefs.setInt('activeOrderId', id);
     }
+  }
+
+  Future<void> setOrderInfo(
+      String from, String to, String tariff, double lat, double lon) async {
+    orderFrom = from;
+    orderTo = to;
+    orderTariff = tariff;
+    orderLat = lat;
+    orderLon = lon;
+    await _prefs.setString('orderFrom', from);
+    await _prefs.setString('orderTo', to);
+    await _prefs.setString('orderTariff', tariff);
+    await _prefs.setDouble('orderLat', lat);
+    await _prefs.setDouble('orderLon', lon);
   }
 }

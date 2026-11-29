@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app_state.dart';
 import 'home_page.dart';
 import 'strings.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+Future<void> callDispatcher() async {
+  await launchUrl(Uri(scheme: 'tel', path: dispatcherPhone));
+}
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -18,10 +25,16 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   String? _error;
 
+  /// Поле адреса сервера показываем только в тестовой сборке,
+  /// где адрес не вписан при сборке.
+  bool get _askServer => defaultServerUrl.isEmpty;
+
   @override
   void initState() {
     super.initState();
-    _phone = TextEditingController(text: AppState.instance.phone);
+    final saved = AppState.instance.phone;
+    _phone = TextEditingController(
+        text: saved.startsWith('998') ? saved.substring(3) : saved);
     _server = TextEditingController(text: AppState.instance.serverUrl);
   }
 
@@ -33,7 +46,9 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _login() async {
-    if (_phone.text.trim().isEmpty || _server.text.trim().isEmpty) {
+    final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
+    final server = _askServer ? _server.text.trim() : defaultServerUrl;
+    if (digits.isEmpty || server.isEmpty) {
       setState(() => _error = t('fill_all'));
       return;
     }
@@ -42,7 +57,9 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await Api.login(_server.text, _phone.text);
+      final phone =
+          digits.length >= 12 && digits.startsWith('998') ? digits : '998$digits';
+      await Api.login(server, phone);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => const HomePage()),
@@ -62,67 +79,122 @@ class _LoginPageState extends State<LoginPage> {
     if (mounted) setState(() {});
   }
 
+  InputDecoration _decoration(String label, {String? prefix, String? hint}) {
+    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixText: prefix,
+      prefixStyle: man(18, weight: FontWeight.w700, color: Brand.grey),
+      filled: true,
+      fillColor: Colors.white,
+      enabledBorder: border(Brand.line, 1),
+      focusedBorder: border(Brand.rind, 2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final error = _error;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(t('title')),
-        actions: [
-          TextButton(
-            onPressed: _switchLang,
-            child: Text(AppState.instance.lang == 'uz' ? 'RU' : 'UZ'),
+      body: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: Brand.rind,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const LogoBadge(size: 44),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(t('brand'), style: unb(18, color: Colors.white)),
+                        ),
+                        OutlinedButton(
+                          onPressed: _switchLang,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white54),
+                            minimumSize: const Size(48, 44),
+                          ),
+                          child: Text(AppState.instance.lang == 'uz' ? "O'zbekcha" : 'Русский'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 36),
+                    Text(t('enter_phone'),
+                        style: unb(24,
+                            weight: FontWeight.w800, color: Colors.white, height: 1.25)),
+                    const SizedBox(height: 10),
+                    Text(t('test_note'),
+                        style: man(15, color: Brand.headerSub, height: 1.45)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SafeArea(
+              top: false,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+                children: [
+                  TextField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    style: man(18, weight: FontWeight.w700),
+                    decoration: _decoration(t('phone'), prefix: '+998 ', hint: '90 123 45 67'),
+                  ),
+                  if (_askServer) ...[
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _server,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      style: man(16, weight: FontWeight.w600),
+                      decoration: _decoration(t('server'), hint: 'http://192.168.1.10:8080'),
+                    ),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(error, style: man(14, weight: FontWeight.w600, color: Brand.danger)),
+                  ],
+                  const SizedBox(height: 20),
+                  PrimaryButton(text: t('continue'), onPressed: _login, busy: _busy),
+                  const SizedBox(height: 32),
+                  SizedBox(
+                    height: 56,
+                    child: FilledButton.icon(
+                      onPressed: callDispatcher,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Brand.successBg,
+                        foregroundColor: Brand.rind,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
+                      ),
+                      icon: const Icon(Icons.phone_outlined),
+                      label: Text(t('call_order'),
+                          style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            const SizedBox(height: 24),
-            Icon(Icons.local_taxi,
-                size: 72, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(height: 32),
-            TextField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              decoration: InputDecoration(
-                labelText: t('phone'),
-                hintText: '998 90 123 45 67',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _server,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: InputDecoration(
-                labelText: t('server'),
-                hintText: 'http://1.2.3.4:8080',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _busy ? null : _login,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: _busy
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(t('login')),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

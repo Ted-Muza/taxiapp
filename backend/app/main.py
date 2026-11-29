@@ -153,8 +153,10 @@ async def quote(body: QuoteIn, phone: str = Depends(current_phone),
             )
         except TMError:
             continue  # тариф не считается для этого маршрута — не показываем
-        result.append({"tariff_id": tariff["id"], "name": tariff["name"].strip(),
-                       "sum": cost.get("sum")})
+        label, car = settings.tariff_labels.get(tariff["id"], ("", ""))
+        result.append({"tariff_id": tariff["id"],
+                       "name": label or tariff["name"].strip(),
+                       "car": car, "sum": cost.get("sum")})
     return {"tariffs": result}
 
 

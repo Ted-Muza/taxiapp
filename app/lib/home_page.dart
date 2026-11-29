@@ -7,11 +7,8 @@ import 'app_state.dart';
 import 'login_page.dart';
 import 'order_page.dart';
 import 'strings.dart';
-
-/// Центр карты при первом запуске — Бука.
-const LatLng defaultCenter = LatLng(40.8118, 69.2055);
-const String tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const String tileUserAgent = 'uz.taxi.client';
+import 'theme.dart';
+import 'widgets.dart';
 
 enum _Step { pickSrc, pickDst, choose }
 
@@ -25,20 +22,19 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final MapController _map = MapController();
   final TextEditingController _landmark = TextEditingController();
-  final TextEditingController _comment = TextEditingController();
 
   _Step _step = _Step.pickSrc;
   GeoPoint? _src;
   GeoPoint? _dst;
   List<TariffQuote> _quotes = <TariffQuote>[];
   int? _tariffId;
+  String _comment = '';
   bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
     _landmark.dispose();
-    _comment.dispose();
     super.dispose();
   }
 
@@ -78,15 +74,31 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  TariffQuote? get _selected {
+    for (final q in _quotes) {
+      if (q.tariffId == _tariffId) return q;
+    }
+    return null;
+  }
+
   Future<void> _order() async {
-    final tariffId = _tariffId;
-    if (tariffId == null) return;
+    final tariff = _selected;
+    final src = _src;
+    final dst = _dst;
+    if (tariff == null || src == null || dst == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final id = await Api.createOrder(_src!, _dst!, tariffId, _comment.text.trim());
+      final id = await Api.createOrder(src, dst, tariff.tariffId, _comment);
+      await AppState.instance.setOrderInfo(
+        src.text.isEmpty ? t('pickup_default') : src.text,
+        dst.text.isEmpty ? t('dest_default') : dst.text,
+        tariff.name,
+        src.lat,
+        src.lon,
+      );
       await AppState.instance.setActiveOrder(id);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -130,26 +142,39 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _editComment() async {
+    final controller = TextEditingController(text: _comment);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('comment'), style: unb(16)),
+        content: TextField(
+          controller: controller,
+          maxLength: 300,
+          maxLines: 3,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(t('back')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: Text(t('save')),
+          ),
+        ],
+      ),
+    );
+    if (result != null && mounted) setState(() => _comment = result);
+  }
+
   List<Marker> _markers() {
     final markers = <Marker>[];
     final src = _src;
     final dst = _dst;
-    if (src != null) {
-      markers.add(Marker(
-        point: LatLng(src.lat, src.lon),
-        width: 40,
-        height: 40,
-        child: const Icon(Icons.trip_origin, color: Colors.green, size: 30),
-      ));
-    }
-    if (dst != null) {
-      markers.add(Marker(
-        point: LatLng(dst.lat, dst.lon),
-        width: 40,
-        height: 40,
-        child: const Icon(Icons.flag, color: Colors.red, size: 30),
-      ));
-    }
+    if (dst != null) markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
+    if (src != null) markers.add(logoMarker(LatLng(src.lat, src.lon)));
     return markers;
   }
 
@@ -157,23 +182,6 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final picking = _step != _Step.choose;
     return Scaffold(
-      appBar: AppBar(
-        title: Text(t('title')),
-        leading: _step == _Step.pickSrc
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                tooltip: t('back'),
-                onPressed: _busy ? null : _back,
-              ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: t('logout'),
-            onPressed: _logout,
-          ),
-        ],
-      ),
       body: Column(
         children: [
           Expanded(
@@ -187,135 +195,265 @@ class _HomePageState extends State<HomePage> {
                     initialZoom: 15,
                   ),
                   children: [
-                    TileLayer(
-                      urlTemplate: tileUrl,
-                      userAgentPackageName: tileUserAgent,
-                    ),
+                    mapTiles(),
                     MarkerLayer(markers: _markers()),
                   ],
                 ),
-                if (picking)
-                  // остриё метки смотрит точно в центр карты
+                if (_step == _Step.pickSrc)
+                  // точка метки стоит ровно в центре карты
                   IgnorePointer(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 44),
-                      child: Icon(
-                        Icons.location_on,
-                        size: 44,
-                        color: _step == _Step.pickSrc ? Colors.green : Colors.red,
+                    child: Transform.translate(
+                      offset: const Offset(0, -(LogoPin.height / 2 - 5)),
+                      child: const LogoPin(),
+                    ),
+                  ),
+                if (_step == _Step.pickDst)
+                  IgnorePointer(
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: Brand.rind,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: softShadow,
                       ),
                     ),
                   ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  top: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Row(
+                        children: [
+                          if (_step == _Step.pickSrc)
+                            Container(
+                              height: 48,
+                              padding: const EdgeInsets.only(left: 4, right: 16),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: softShadow,
+                              ),
+                              child: Row(
+                                children: [
+                                  const LogoBadge(size: 40),
+                                  const SizedBox(width: 8),
+                                  Text(t('brand'), style: unb(13, color: Brand.rind)),
+                                ],
+                              ),
+                            )
+                          else
+                            MapButton(
+                              icon: Icons.arrow_back,
+                              tooltip: t('back'),
+                              onPressed: _busy ? null : _back,
+                            ),
+                          const Spacer(),
+                          MapButton(
+                            icon: Icons.logout,
+                            tooltip: t('logout'),
+                            onPressed: _logout,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: picking ? _pickPanel(context) : _choosePanel(context),
-            ),
-          ),
+          BottomSheetPanel(children: picking ? _pickPanel() : _choosePanel()),
         ],
       ),
     );
   }
 
-  Widget _errorText(BuildContext context) {
+  Widget _errorText() {
     final error = _error;
     if (error == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(error, style: man(14, weight: FontWeight.w600, color: Brand.danger)),
     );
   }
 
-  Widget _pickPanel(BuildContext context) {
-    final isSrc = _step == _Step.pickSrc;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(t(isSrc ? 'where_from' : 'where_to'),
-            style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(t('move_map'), style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _landmark,
-          maxLength: 200,
-          decoration: InputDecoration(
-            labelText: t('landmark'),
-            counterText: '',
-            border: const OutlineInputBorder(),
-          ),
+  Widget _landmarkField() {
+    return TextField(
+      controller: _landmark,
+      maxLength: 200,
+      style: man(15, weight: FontWeight.w600),
+      decoration: InputDecoration(
+        hintText: t('landmark'),
+        counterText: '',
+        filled: true,
+        fillColor: Brand.light,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
-        const SizedBox(height: 12),
-        _errorText(context),
-        FilledButton(
-          onPressed: _busy ? null : (isSrc ? _confirmSrc : _confirmDst),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: _busy
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(t(isSrc ? 'from_here' : 'to_here')),
-          ),
-        ),
-      ],
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
     );
   }
 
-  Widget _choosePanel(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(t('choose_tariff'), style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 8),
-        if (_quotes.isEmpty) Text(t('no_tariffs')),
-        for (final q in _quotes)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(q.tariffId == _tariffId
-                ? Icons.radio_button_checked
-                : Icons.radio_button_unchecked),
-            title: Text(q.name),
-            trailing: Text(
-              q.sum == null ? '' : '${q.sum!.round()} ${t('sum')}',
-              style: Theme.of(context).textTheme.titleMedium,
+  List<Widget> _pickPanel() {
+    if (_step == _Step.pickSrc) {
+      return [
+        Text(t('pickup_here'), style: man(14, weight: FontWeight.w600, color: Brand.grey)),
+        const SizedBox(height: 12),
+        _landmarkField(),
+        const SizedBox(height: 12),
+        _errorText(),
+        SizedBox(
+          height: 60,
+          child: FilledButton(
+            onPressed: _confirmSrc,
+            style: FilledButton.styleFrom(
+              backgroundColor: Brand.light,
+              foregroundColor: Brand.ink,
+              alignment: Alignment.centerLeft,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
-            onTap: () => setState(() => _tariffId = q.tariffId),
-          ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _comment,
-          maxLength: 300,
-          decoration: InputDecoration(
-            labelText: t('comment'),
-            counterText: '',
-            border: const OutlineInputBorder(),
+            child: Row(
+              children: [
+                Image.asset('assets/logo.png', width: 26),
+                const SizedBox(width: 12),
+                Expanded(child: Text(t('where_to'), style: unb(15))),
+                const Icon(Icons.chevron_right, color: Brand.grey),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 12),
-        _errorText(context),
-        FilledButton(
-          onPressed: (_busy || _tariffId == null) ? null : _order,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: _busy
-                ? const SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(t('order')),
+      ];
+    }
+    return [
+      Text(t('where_to'), style: unb(18)),
+      const SizedBox(height: 4),
+      Text(t('move_map'), style: man(13, color: Brand.grey)),
+      const SizedBox(height: 12),
+      _landmarkField(),
+      const SizedBox(height: 12),
+      _errorText(),
+      PrimaryButton(text: t('to_here'), onPressed: _confirmDst, busy: _busy),
+    ];
+  }
+
+  Widget _tariffCard(TariffQuote q) {
+    final selected = q.tariffId == _tariffId;
+    final bg = selected ? Brand.successBg : Brand.light;
+    final sum = q.sum;
+    Widget car;
+    if (q.car == 'spark' || q.car == 'cobalt') {
+      car = Image.asset('assets/${q.car}.png', height: 44);
+    } else if (q.car == 'labo') {
+      // у картинки белый фон — умножаем на цвет карточки, чтобы он слился
+      car = Image.asset('assets/labo.png',
+          height: 42, color: bg, colorBlendMode: BlendMode.multiply);
+    } else {
+      car = const Icon(Icons.local_taxi, size: 40, color: Brand.rind);
+    }
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => setState(() => _tariffId = q.tariffId),
+        child: Container(
+          width: 118,
+          height: 136,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? Brand.rind : Brand.line,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(height: 46, child: Align(alignment: Alignment.centerLeft, child: car)),
+              const Spacer(),
+              Text(q.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: man(14, weight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(sum == null ? '—' : money(sum), style: unb(14, color: Brand.rind)),
+            ],
           ),
         ),
-      ],
+      ),
     );
+  }
+
+  Widget _option(IconData icon, String text, VoidCallback? onTap) {
+    return Expanded(
+      child: SizedBox(
+        height: 48,
+        child: OutlinedButton.icon(
+          onPressed: onTap,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Brand.ink,
+            disabledForegroundColor: Brand.ink,
+            side: const BorderSide(color: Brand.line),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          icon: Icon(icon, size: 18),
+          label: Text(text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: man(14, weight: FontWeight.w700)),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _choosePanel() {
+    final selected = _selected;
+    final sum = selected?.sum;
+    return [
+      Text(t('choose_tariff'), style: unb(17)),
+      const SizedBox(height: 12),
+      if (_quotes.isEmpty)
+        Text(t('no_tariffs'), style: man(15))
+      else
+        SizedBox(
+          height: 136,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _quotes.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => _tariffCard(_quotes[i]),
+          ),
+        ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          _option(Icons.payments_outlined, t('cash'), null),
+          const SizedBox(width: 8),
+          _option(
+            _comment.isEmpty ? Icons.chat_bubble_outline : Icons.chat_bubble,
+            t('note'),
+            _editComment,
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _errorText(),
+      PrimaryButton(
+        text: t('order'),
+        trailing: sum == null ? null : "${money(sum)} ${t('sum')}",
+        onPressed: selected == null ? null : _order,
+        busy: _busy,
+      ),
+    ];
   }
 }

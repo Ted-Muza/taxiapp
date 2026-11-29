@@ -11,6 +11,7 @@ os.environ["TM_SECRET"] = "test-secret"
 os.environ["JWT_SECRET"] = "x" * 40
 os.environ["ALLOWED_PHONES"] = "998998998525"
 os.environ["TARIFF_IDS"] = "46,3"
+os.environ["TARIFF_LABELS"] = "46=Ekonom|spark"
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "orders.db")
 
 import httpx  # noqa: E402
@@ -99,8 +100,8 @@ def test_quote_returns_allowed_active_tariffs(client):
     r = client.post("/api/quote", json=ROUTE, headers=auth(client))
     assert r.status_code == 200
     assert r.json()["tariffs"] == [
-        {"tariff_id": 46, "name": "Бўка", "sum": 6800},
-        {"tariff_id": 3, "name": "Комфорт день", "sum": 9000},
+        {"tariff_id": 46, "name": "Ekonom", "car": "spark", "sum": 6800},
+        {"tariff_id": 3, "name": "Комфорт день", "car": "", "sum": 9000},
     ]
     assert calls[0][1]["analyze_route"] is True
     assert calls[0][1]["phone"] == "998998998525"

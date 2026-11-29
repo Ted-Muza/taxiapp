@@ -12,6 +12,18 @@ def _ints(value: str) -> list[int]:
     return [int(x) for x in value.replace(";", ",").split(",") if x.strip()]
 
 
+def _labels(value: str) -> dict[int, tuple[str, str]]:
+    """'46=Ekonom|spark,3=Komfort|cobalt' -> {46: ('Ekonom', 'spark'), 3: ('Komfort', 'cobalt')}"""
+    result: dict[int, tuple[str, str]] = {}
+    for part in value.split(","):
+        if "=" not in part:
+            continue
+        tariff_id, label = part.split("=", 1)
+        name, _, car = label.partition("|")
+        result[int(tariff_id.strip())] = (name.strip(), car.strip())
+    return result
+
+
 def normalize_phone(raw: str) -> str:
     """Оставляет только цифры: '+998 99 899-85-25' -> '998998998525'."""
     return "".join(ch for ch in raw if ch.isdigit())
@@ -26,6 +38,8 @@ class Settings:
 
     # Что разрешено клиенту
     tariff_ids: list[int] = _ints(os.getenv("TARIFF_IDS", "46"))
+    # Как тариф называется в приложении и какая машина на карточке
+    tariff_labels: dict[int, tuple[str, str]] = _labels(os.getenv("TARIFF_LABELS", ""))
     crew_group_id: int = int(os.getenv("CREW_GROUP_ID", "2"))
     cancel_state_id: int = int(os.getenv("CANCEL_STATE_ID", "34"))
 
