@@ -135,7 +135,16 @@ async def allowed_tariffs(client: TMClient) -> list[dict[str, Any]]:
 
 @app.get("/api/health")
 async def health(client: TMClient = Depends(tm)):
-    await client.ping()
+    """Проверка связи с Такси-Мастером. При сбое показывает причину —
+    по ней видно, что чинить (порт, протокол, ключ)."""
+    try:
+        await client.ping()
+    except TMUnavailable as exc:
+        return JSONResponse(status_code=503, content={
+            "ok": False, "tm": f"{settings.tm_host}:{settings.tm_port}", "reason": str(exc)})
+    except TMError as exc:
+        return JSONResponse(status_code=502, content={
+            "ok": False, "tm_code": exc.code, "tm_descr": exc.descr})
     return {"ok": True}
 
 

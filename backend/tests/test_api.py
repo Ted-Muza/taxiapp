@@ -142,3 +142,25 @@ def test_wrong_secret_is_reported(client):
     app.state.tm = TMClient("127.0.0.1", 9089, "wrong", "https",
                             transport=httpx.MockTransport(fake_tm))
     assert client.get("/api/health").status_code == 502
+
+
+def test_health_explains_unreachable_tm(client):
+    def dead(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    app.state.tm = TMClient("127.0.0.1", 9089, SECRET, "auto",
+                            transport=httpx.MockTransport(dead))
+    r = client.get("/api/health")
+    assert r.status_code == 503
+    assert r.json()["ok"] is False and "ConnectError" in r.json()["reason"]
+
+
+def test_falls_back_to_http_when_https_answer_is_not_json(client):
+    def mixed(request: httpx.Request) -> httpx.Response:
+        if request.url.scheme == "https":
+            return httpx.Response(400, text="Bad Request")
+        return fake_tm(request)
+
+    app.state.tm = TMClient("127.0.0.1", 9089, SECRET, "auto",
+                            transport=httpx.MockTransport(mixed))
+    assert client.get("/api/health").json() == {"ok": True}

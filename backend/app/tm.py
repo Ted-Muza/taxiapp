@@ -5,10 +5,31 @@
 """
 import hashlib
 import json
+import logging
+import ssl
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+
+
+log = logging.getLogger("tm")
+
+
+def _legacy_ssl_context() -> ssl.SSLContext:
+    """TM API работает на самоподписанном сертификате и может предлагать
+    только старые версии TLS. Ходим мы к нему по локальному адресу,
+    поэтому проверку сертификата отключаем и разрешаем старые протоколы."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ctx.minimum_version = ssl.TLSVersion.TLSv1
+        ctx.set_ciphers("ALL:@SECLEVEL=0")
+        ctx.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+    except (ValueError, ssl.SSLError):
+        pass  # эта сборка OpenSSL не умеет старые протоколы — пробуем как есть
+    return ctx
 
 
 class TMError(Exception):
@@ -31,9 +52,9 @@ class TMClient:
         self._port = port
         self._secret = secret
         self._schemes = ["https", "http"] if scheme == "auto" else [scheme]
-        # TM API работает на самоподписанном сертификате, а ходим мы к нему
-        # только по локальному адресу, поэтому проверку сертификата отключаем.
-        self._http = httpx.AsyncClient(verify=False, timeout=15.0, transport=transport)
+        # trust_env=False: не ходить к локальному TM API через системный прокси.
+        self._http = httpx.AsyncClient(verify=_legacy_ssl_context(), timeout=15.0,
+                                       transport=transport, trust_env=False)
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -59,20 +80,26 @@ class TMClient:
                     http_method, url, headers=headers,
                     content=body.encode("utf-8") if body else None,
                 )
-            except httpx.HTTPError as exc:  # нет связи или не тот протокол
+            except (httpx.HTTPError, ssl.SSLError, OSError) as exc:
+                # нет связи или не тот протокол — пробуем следующий
                 last_error = exc
+                log.warning("TM API %s: %s: %s", scheme, type(exc).__name__, exc)
+                continue
+            try:
+                payload = resp.json()
+            except ValueError:
+                last_error = ValueError(
+                    f"{scheme}: HTTP {resp.status_code}, ответ не JSON: {resp.text[:120]!r}")
+                log.warning("TM API %s", last_error)
                 continue
             # запоминаем протокол, который сработал
             self._schemes = [scheme]
-            try:
-                payload = resp.json()
-            except ValueError as exc:
-                raise TMUnavailable(f"Непонятный ответ TM API: {resp.text[:200]}") from exc
             code = int(payload.get("code", -1))
             if code != 0:
                 raise TMError(code, str(payload.get("descr", "")))
             return payload.get("data") or {}
-        raise TMUnavailable(f"TM API не отвечает: {last_error}")
+        raise TMUnavailable(
+            f"{type(last_error).__name__}: {last_error}" if last_error else "нет ответа")
 
     async def get(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         query = urlencode(params or {})
