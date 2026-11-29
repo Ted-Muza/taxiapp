@@ -1,0 +1,151 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'app_state.dart';
+import 'strings.dart';
+
+class ApiException implements Exception {
+  ApiException(this.message, this.status);
+  final String message;
+  final int status;
+
+  @override
+  String toString() => message;
+}
+
+class GeoPoint {
+  GeoPoint(this.lat, this.lon, [this.text = '']);
+  final double lat;
+  final double lon;
+  final String text;
+
+  Map<String, dynamic> toJson() => {'lat': lat, 'lon': lon, 'text': text};
+}
+
+class TariffQuote {
+  TariffQuote(this.tariffId, this.name, this.sum);
+  final int tariffId;
+  final String name;
+  final num? sum;
+}
+
+class OrderStatus {
+  OrderStatus({
+    required this.stateKind,
+    required this.car,
+    required this.carNumber,
+    required this.sum,
+    this.crewLat,
+    this.crewLon,
+  });
+  final String stateKind;
+  final String car;
+  final String carNumber;
+  final num? sum;
+  final double? crewLat;
+  final double? crewLon;
+
+  bool get closed => stateKind == 'finished' || stateKind == 'aborted';
+}
+
+/// Запросы к посреднику. Приложение ничего не знает о Такси-Мастере.
+class Api {
+  static String normalizeUrl(String raw) {
+    var url = raw.trim();
+    if (url.isEmpty) return url;
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'http://$url';
+    }
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    return url;
+  }
+
+  static Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? baseUrl,
+    bool auth = true,
+  }) async {
+    final state = AppState.instance;
+    final uri = Uri.parse('${baseUrl ?? state.serverUrl}$path');
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (auth) headers['Authorization'] = 'Bearer ${state.token}';
+
+    http.Response resp;
+    try {
+      if (method == 'GET') {
+        resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+      } else {
+        resp = await http
+            .post(uri, headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
+            .timeout(const Duration(seconds: 20));
+      }
+    } catch (_) {
+      throw ApiException(t('err_network'), 0);
+    }
+
+    Map<String, dynamic> data = <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (decoded is Map<String, dynamic>) data = decoded;
+    } catch (_) {
+      // тело не JSON — оставляем пустым
+    }
+    if (resp.statusCode >= 400) {
+      final detail = data['detail'];
+      throw ApiException(detail is String ? detail : 'HTTP ${resp.statusCode}', resp.statusCode);
+    }
+    return data;
+  }
+
+  static Future<void> login(String serverUrl, String phone) async {
+    final url = normalizeUrl(serverUrl);
+    final data = await _send('POST', '/api/login',
+        body: {'phone': phone}, baseUrl: url, auth: false);
+    await AppState.instance
+        .saveLogin(url, data['token'] as String, data['phone'] as String);
+  }
+
+  static Future<List<TariffQuote>> quote(GeoPoint src, GeoPoint dst) async {
+    final data = await _send('POST', '/api/quote',
+        body: {'src': src.toJson(), 'dst': dst.toJson()});
+    final list = (data['tariffs'] as List<dynamic>? ?? <dynamic>[]);
+    return list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return TariffQuote(m['tariff_id'] as int, m['name'] as String, m['sum'] as num?);
+    }).toList();
+  }
+
+  static Future<int> createOrder(
+      GeoPoint src, GeoPoint dst, int tariffId, String comment) async {
+    final data = await _send('POST', '/api/orders', body: {
+      'src': src.toJson(),
+      'dst': dst.toJson(),
+      'tariff_id': tariffId,
+      'comment': comment,
+    });
+    return data['order_id'] as int;
+  }
+
+  static Future<OrderStatus> orderStatus(int orderId) async {
+    final data = await _send('GET', '/api/orders/$orderId');
+    final crew = data['crew'];
+    return OrderStatus(
+      stateKind: (data['state_kind'] as String?) ?? 'unknown',
+      car: (data['car'] as String?) ?? '',
+      carNumber: (data['car_number'] as String?) ?? '',
+      sum: data['sum'] as num?,
+      crewLat: crew is Map<String, dynamic> ? (crew['lat'] as num?)?.toDouble() : null,
+      crewLon: crew is Map<String, dynamic> ? (crew['lon'] as num?)?.toDouble() : null,
+    );
+  }
+
+  static Future<void> cancelOrder(int orderId) async {
+    await _send('POST', '/api/orders/$orderId/cancel');
+  }
+}
