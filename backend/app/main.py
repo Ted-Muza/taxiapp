@@ -28,7 +28,23 @@ def db() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS orders ("
         "order_id INTEGER PRIMARY KEY, phone TEXT NOT NULL, created_at INTEGER NOT NULL)"
     )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS clients ("
+        "phone TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+    )
     return conn
+
+
+def save_client(phone: str, name: str) -> None:
+    with db() as conn:
+        conn.execute("INSERT OR REPLACE INTO clients VALUES (?, ?, ?)",
+                     (phone, name, int(time.time())))
+
+
+def client_name(phone: str) -> str:
+    with db() as conn:
+        row = conn.execute("SELECT name FROM clients WHERE phone = ?", (phone,)).fetchone()
+    return row[0] if row else ""
 
 
 def save_order(order_id: int, phone: str) -> None:
@@ -118,6 +134,15 @@ async def cached(request: Request, key: str, ttl: float, loader):
 
 class LoginIn(BaseModel):
     phone: str = Field(min_length=7, max_length=30)
+    name: str = Field(min_length=2, max_length=60)
+
+
+def clean_name(raw: str) -> str:
+    """Имя клиента: без управляющих символов и лишних пробелов."""
+    name = " ".join("".join(ch for ch in raw if ch.isprintable()).split())
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="Введите имя")
+    return name
 
 
 def make_token(phone: str) -> str:
@@ -144,7 +169,10 @@ async def login(body: LoginIn, request: Request):
     phone = normalize_phone(body.phone)
     if phone not in settings.allowed_phones:
         raise HTTPException(status_code=403, detail="Этот номер не допущен к тесту")
-    return {"token": make_token(phone), "phone": phone}
+    name = clean_name(body.name)
+    save_client(phone, name)
+    request.app.state.cache.pop(f"me:{phone}", None)
+    return {"token": make_token(phone), "phone": phone, "name": name}
 
 
 @app.get("/api/health")
@@ -169,13 +197,13 @@ async def health(client: TMClient = Depends(tm)):
 async def me(request: Request, phone: str = Depends(current_phone),
              client: TMClient = Depends(tm)):
     async def load() -> dict[str, Any]:
-        result: dict[str, Any] = {"phone": phone, "name": "", "bonus": 0}
+        result: dict[str, Any] = {"phone": phone, "name": client_name(phone), "bonus": 0}
         try:
             found = await client.analyze_phone(phone)
             client_id = found.get("id")
             if client_id and "client" in str(found.get("phone_type", "")).lower():
                 info = await client.client_info(int(client_id))
-                result["name"] = str(info.get("name") or "").strip()
+                result["name"] = str(info.get("name") or "").strip() or result["name"]
                 result["bonus"] = info.get("bonus_balance") or 0
         except TMError:
             pass  # клиента с таким номером в базе ещё нет
@@ -340,12 +368,14 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
     if body.tariff_id not in settings.tariff_ids:
         raise HTTPException(status_code=400, detail="Тариф недоступен")
     rate_limit("order:" + phone, limit=5, window_sec=600)
+    name = client_name(phone)
     order_id = await client.create_order(
         tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
-        phone=phone, source_time=now_tm(),
+        phone=phone, customer=name, source_time=now_tm(),
         addresses=[address(body.src, "Точка на карте (подача)"),
                    address(body.dst, "Точка на карте (назначение)")],
-        comment=("[Приложение] " + body.comment).strip(),
+        comment=" ".join(x for x in ("[Приложение]", name and f"{name}.",
+                                     body.comment.strip()) if x),
     )
     save_order(order_id, phone)
     return {"order_id": order_id}

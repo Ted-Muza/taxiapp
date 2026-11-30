@@ -16,6 +16,7 @@ class AppState {
   String serverUrl = '';
   String token = '';
   String phone = '';
+  String name = '';
   String lang = 'uz';
   int? activeOrderId;
 
@@ -37,6 +38,7 @@ class AppState {
     lang = _prefs.getString('lang') ?? 'uz';
     activeOrderId = _prefs.getInt('activeOrderId');
     orderFrom = _prefs.getString('orderFrom') ?? '';
+    name = _prefs.getString('name') ?? '';
     orderTo = _prefs.getString('orderTo') ?? '';
     orderTariff = _prefs.getString('orderTariff') ?? '';
     orderLat = _prefs.getDouble('orderLat');
@@ -51,10 +53,13 @@ class AppState {
 
   bool get loggedIn => token.isNotEmpty && serverUrl.isNotEmpty;
 
-  Future<void> saveLogin(String url, String newToken, String newPhone) async {
+  Future<void> saveLogin(
+      String url, String newToken, String newPhone, String newName) async {
     serverUrl = url;
     token = newToken;
     phone = newPhone;
+    name = newName;
+    await _prefs.setString('name', newName);
     await _prefs.setString('serverUrl', url);
     await _prefs.setString('token', newToken);
     await _prefs.setString('phone', newPhone);

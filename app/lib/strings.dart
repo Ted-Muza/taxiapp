@@ -42,6 +42,10 @@ const Map<String, Map<String, String>> _texts = {
   'st_aborted': {'uz': 'Buyurtma bekor qilindi', 'ru': 'Заказ отменён'},
   'st_unknown': {'uz': 'Holat yangilanmoqda…', 'ru': 'Обновляем статус…'},
   'brand': {'uz': 'Tarvuz Taxi', 'ru': 'Tarvuz Taxi'},
+  'enter_name_phone': {'uz': 'Ismingiz va telefon raqamingiz', 'ru': 'Ваше имя и номер телефона'},
+  'your_name': {'uz': 'Ismingiz', 'ru': 'Ваше имя'},
+  'name_hint': {'uz': 'Masalan, Aziz', 'ru': 'Например, Азиз'},
+  'need_name': {'uz': 'Ismingizni kiriting', 'ru': 'Введите имя'},
   'enter_phone': {'uz': 'Telefon raqamingizni kiriting', 'ru': 'Введите номер телефона'},
   'test_note': {
     'uz': 'Sinov versiyasi: faqat ruxsat berilgan raqamlar',

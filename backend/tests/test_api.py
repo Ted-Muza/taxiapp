@@ -115,7 +115,7 @@ def client():
 
 
 def auth(client) -> dict[str, str]:
-    token = client.post("/api/login", json={"phone": "+998 99 899-85-25"}).json()["token"]
+    token = client.post("/api/login", json={"phone": "+998 99 899-85-25", "name": "Ali"}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -124,8 +124,8 @@ ROUTE = {"src": {"lat": 40.811848, "lon": 69.205452, "text": "Bozor"},
 
 
 def test_login_only_for_allowed_numbers(client):
-    assert client.post("/api/login", json={"phone": "998901112233"}).status_code == 403
-    assert client.post("/api/login", json={"phone": "998998998525"}).status_code == 200
+    assert client.post("/api/login", json={"phone": "998901112233", "name": "Ali"}).status_code == 403
+    assert client.post("/api/login", json={"phone": "998998998525", "name": "Ali"}).status_code == 200
 
 
 def test_everything_needs_token(client):
@@ -159,7 +159,8 @@ def test_order_lifecycle(client):
     assert sent["crew_group_id"] == 2 and sent["is_prior"] is False
     assert sent["addresses"][0] == {"address": "Bozor", "lat": 40.811848, "lon": 69.205452}
     assert sent["addresses"][1]["address"] == "Точка на карте (назначение)"
-    assert sent["comment"] == "[Приложение] у ворот"
+    assert sent["comment"] == "[Приложение] Ali. у ворот"
+    assert sent["customer"] == "Ali"
 
     status = client.get("/api/orders/225686", headers=headers).json()
     assert status["state_kind"] == "driver_assigned"
@@ -262,3 +263,18 @@ def test_order_spam_is_limited(client):
     codes = [client.post("/api/orders", json={**ROUTE, "tariff_id": 46}, headers=headers).status_code
              for _ in range(6)]
     assert codes == [200] * 5 + [429]
+
+
+def test_login_requires_name(client):
+    r = client.post("/api/login", json={"phone": "998998998525"})
+    assert r.status_code == 422
+    r = client.post("/api/login", json={"phone": "998998998525", "name": "  \n "})
+    assert r.status_code == 422
+
+
+def test_name_is_cleaned_and_kept(client):
+    r = client.post("/api/login", json={"phone": "998998998525", "name": "  Muza   aka "})
+    assert r.json()["name"] == "Muza aka"
+    # имя из карточки клиента в Такси-Мастере важнее введённого
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['token']}"}).json()
+    assert me["name"] == "muzaffar aka"

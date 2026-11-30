@@ -20,6 +20,7 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _server;
   bool _busy = false;
@@ -33,6 +34,7 @@ class _LoginPageState extends State<LoginPage> {
   @override
   void initState() {
     super.initState();
+    _name = TextEditingController(text: AppState.instance.name);
     final saved = AppState.instance.phone;
     _phone = TextEditingController(
         text: saved.startsWith('998') ? saved.substring(3) : saved);
@@ -43,16 +45,22 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
+    _name.dispose();
     _phone.dispose();
     _server.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     final typed = _server.text.trim();
     final server = (_askServer && typed.isNotEmpty) ? typed : defaultServerUrl;
-    if (digits.isEmpty || server.isEmpty) {
+    if (name.length < 2) {
+      setState(() => _error = t('need_name'));
+      return;
+    }
+    if (digits.length < 9 || server.isEmpty) {
       setState(() => _error = t('fill_all'));
       return;
     }
@@ -63,7 +71,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final phone =
           digits.length >= 12 && digits.startsWith('998') ? digits : '998$digits';
-      await Api.login(server, phone);
+      await Api.login(server, phone, name);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => const HomePage()),
@@ -142,7 +150,7 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                     ),
                     const SizedBox(height: 36),
-                    Text(t('enter_phone'),
+                    Text(t('enter_name_phone'),
                         style: unb(24,
                             weight: FontWeight.w800, color: Colors.white, height: 1.25)),
                     const SizedBox(height: 10),
@@ -159,6 +167,16 @@ class _LoginPageState extends State<LoginPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
                 children: [
+                  TextField(
+                    controller: _name,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    maxLength: 60,
+                    style: man(18, weight: FontWeight.w700),
+                    decoration: _decoration(t('your_name'), hint: t('name_hint'))
+                        .copyWith(counterText: ''),
+                  ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: _phone,
                     keyboardType: TextInputType.phone,

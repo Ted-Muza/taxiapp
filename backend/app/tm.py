@@ -137,7 +137,7 @@ class TMClient:
         })
 
     async def create_order(self, *, tariff_id: int, crew_group_id: int, phone: str,
-                           source_time: str, addresses: list[dict[str, Any]],
+                           customer: str, source_time: str, addresses: list[dict[str, Any]],
                            comment: str) -> int:
         data = await self.post_json("create_order2", {
             "source_time": source_time,
@@ -146,6 +146,7 @@ class TMClient:
             "check_duplicate": True,
             "phone": phone,
             "phone_to_dial": phone,
+            "customer": customer,
             "comment": comment,
             "crew_group_id": crew_group_id,
             "tariff_id": tariff_id,

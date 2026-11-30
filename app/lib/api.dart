@@ -138,12 +138,12 @@ class Api {
     return data;
   }
 
-  static Future<void> login(String serverUrl, String phone) async {
+  static Future<void> login(String serverUrl, String phone, String name) async {
     final url = normalizeUrl(serverUrl);
     final data = await _send('POST', '/api/login',
-        body: {'phone': phone}, baseUrl: url, auth: false);
-    await AppState.instance
-        .saveLogin(url, data['token'] as String, data['phone'] as String);
+        body: {'phone': phone, 'name': name}, baseUrl: url, auth: false);
+    await AppState.instance.saveLogin(url, data['token'] as String,
+        data['phone'] as String, (data['name'] as String?) ?? name);
   }
 
   static Future<List<TariffQuote>> quote(GeoPoint src, GeoPoint dst) async {
