@@ -9,7 +9,9 @@ import tempfile
 
 os.environ["TM_SECRET"] = "test-secret"
 os.environ["JWT_SECRET"] = "x" * 40
-os.environ["ALLOWED_PHONES"] = "998998998525"
+os.environ["ALLOWED_PHONES"] = "998998998525,998901234567"
+os.environ["TEST_USERS"] = "998998998525:test-parol-1"
+os.environ["SMS_PROVIDER"] = "tm"
 os.environ["TARIFF_IDS"] = "46,3"
 os.environ["TARIFF_LABELS"] = "46=Ekonom|spark"
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "orders.db")
@@ -35,6 +37,9 @@ def fake_tm(request: httpx.Request) -> httpx.Response:
     def ok(data):
         return httpx.Response(200, json={"code": 0, "descr": "OK", "data": data})
 
+    if name == "send_sms":
+        calls.append((name, request.content.decode()))
+        return ok({})
     if name == "ping":
         return ok({})
     if name == "get_tariffs_list":
@@ -115,7 +120,8 @@ def client():
 
 
 def auth(client) -> dict[str, str]:
-    token = client.post("/api/login", json={"phone": "+998 99 899-85-25", "name": "Ali"}).json()["token"]
+    token = client.post("/api/login/verify", json={
+        "phone": "+998 99 899-85-25", "name": "Ali", "code": "test-parol-1"}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -124,8 +130,57 @@ ROUTE = {"src": {"lat": 40.811848, "lon": 69.205452, "text": "Bozor"},
 
 
 def test_login_only_for_allowed_numbers(client):
-    assert client.post("/api/login", json={"phone": "998901112233", "name": "Ali"}).status_code == 403
-    assert client.post("/api/login", json={"phone": "998998998525", "name": "Ali"}).status_code == 200
+    r = client.post("/api/login/start", json={"phone": "998901112233", "name": "Ali"})
+    assert r.status_code == 403
+    r = client.post("/api/login/start", json={"phone": "998998998525", "name": "Ali"})
+    assert r.json() == {"method": "password"}
+
+
+def test_test_user_needs_right_password(client):
+    body = {"phone": "998998998525", "name": "Ali", "code": "wrong-parol"}
+    assert client.post("/api/login/verify", json=body).status_code == 401
+    body["code"] = "test-parol-1"
+    assert client.post("/api/login/verify", json=body).status_code == 200
+
+
+def sms_code() -> str:
+    from urllib.parse import parse_qs
+    text = parse_qs([c for c in calls if c[0] == "send_sms"][-1][1])["message"][0]
+    return text.rsplit(" ", 1)[-1]
+
+
+def test_sms_login(client):
+    who = {"phone": "998901234567", "name": "Vali"}
+    assert client.post("/api/login/start", json=who).json()["method"] == "sms"
+    code = sms_code()
+    assert len(code) == 6 and code.isdigit()
+    wrong = "000000" if code != "000000" else "111111"
+    assert client.post("/api/login/verify", json={**who, "code": wrong}).status_code == 401
+    r = client.post("/api/login/verify", json={**who, "code": code})
+    assert r.status_code == 200 and r.json()["phone"] == "998901234567"
+    # код одноразовый
+    assert client.post("/api/login/verify", json={**who, "code": code}).status_code == 401
+
+
+def test_sms_code_dies_after_five_wrong_tries(client):
+    who = {"phone": "998901234567", "name": "Vali"}
+    client.post("/api/login/start", json=who)
+    code = sms_code()
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        assert client.post("/api/login/verify", json={**who, "code": wrong}).status_code == 401
+    assert client.post("/api/login/verify", json={**who, "code": code}).status_code == 401
+
+
+def test_sms_requests_are_limited_per_phone(client):
+    who = {"phone": "998901234567", "name": "Vali"}
+    codes = [client.post("/api/login/start", json=who).status_code for _ in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+def test_ip_limit(client):
+    codes = {client.get("/api/health").status_code for _ in range(125)}
+    assert 429 in codes
 
 
 def test_everything_needs_token(client):
@@ -266,14 +321,15 @@ def test_order_spam_is_limited(client):
 
 
 def test_login_requires_name(client):
-    r = client.post("/api/login", json={"phone": "998998998525"})
+    r = client.post("/api/login/start", json={"phone": "998998998525"})
     assert r.status_code == 422
-    r = client.post("/api/login", json={"phone": "998998998525", "name": "  \n "})
+    r = client.post("/api/login/start", json={"phone": "998998998525", "name": "  \n "})
     assert r.status_code == 422
 
 
 def test_name_is_cleaned_and_kept(client):
-    r = client.post("/api/login", json={"phone": "998998998525", "name": "  Muza   aka "})
+    r = client.post("/api/login/verify", json={"phone": "998998998525", "name": "  Muza   aka ",
+                                               "code": "test-parol-1"})
     assert r.json()["name"] == "Muza aka"
     # имя из карточки клиента в Такси-Мастере важнее введённого
     me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['token']}"}).json()

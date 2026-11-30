@@ -24,6 +24,17 @@ def _labels(value: str) -> dict[int, tuple[str, str]]:
     return result
 
 
+def _test_users(value: str) -> dict[str, str]:
+    """'998901234567:parol,998...:parol2' -> {'998901234567': 'parol', ...}"""
+    result: dict[str, str] = {}
+    for part in value.split(","):
+        phone, sep, password = part.strip().partition(":")
+        phone = "".join(ch for ch in phone if ch.isdigit())
+        if sep and phone and password:
+            result[phone] = password
+    return result
+
+
 def normalize_phone(raw: str) -> str:
     """Оставляет только цифры: '+998 99 899-85-25' -> '998998998525'."""
     return "".join(ch for ch in raw if ch.isdigit())
@@ -43,10 +54,24 @@ class Settings:
     crew_group_id: int = int(os.getenv("CREW_GROUP_ID", "2"))
     cancel_state_id: int = int(os.getenv("CANCEL_STATE_ID", "34"))
 
-    # Вход: в тестовой версии пускаем только номера из списка
+    # Вход. Если список не пуст — пускаем только эти номера (закрытый тест).
+    # Пустой список = войти может любой, кто подтвердил номер кодом из СМС.
     allowed_phones: set[str] = {
         normalize_phone(p) for p in os.getenv("ALLOWED_PHONES", "").split(",") if p.strip()
     }
+
+    # Тестовые пользователи: входят по паролю вместо СМС
+    test_users: dict[str, str] = _test_users(os.getenv("TEST_USERS", ""))
+
+    # СМС с кодом входа: "" (выключено) | tm | eskiz
+    sms_provider: str = os.getenv("SMS_PROVIDER", "").strip().lower()
+    sms_text: str = os.getenv("SMS_TEXT", "Tarvuz Taxi: kirish kodi {code}")
+    eskiz_email: str = os.getenv("ESKIZ_EMAIL", "")
+    eskiz_password: str = os.getenv("ESKIZ_PASSWORD", "")
+    eskiz_from: str = os.getenv("ESKIZ_FROM", "4546")
+
+    # Общий предел запросов с одного адреса в минуту
+    ip_limit_per_min: int = int(os.getenv("IP_LIMIT_PER_MIN", "120"))
 
     # Что показывать клиенту про водителя
     show_driver_name: bool = os.getenv("SHOW_DRIVER_NAME", "true").lower() == "true"
@@ -71,6 +96,16 @@ class Settings:
             raise RuntimeError("В файле .env не заполнено: " + ", ".join(missing))
         if len(self.jwt_secret) < 32:
             raise RuntimeError("JWT_SECRET должен быть не короче 32 символов")
+        weak = [p for p, pw in self.test_users.items() if len(pw) < 8]
+        if weak:
+            raise RuntimeError("TEST_USERS: пароль должен быть не короче 8 символов")
+        if self.sms_provider == "eskiz" and not (self.eskiz_email and self.eskiz_password):
+            raise RuntimeError("Для SMS_PROVIDER=eskiz заполните ESKIZ_EMAIL и ESKIZ_PASSWORD")
+
+    def phone_allowed(self, phone: str) -> bool:
+        if phone in self.test_users:
+            return True
+        return not self.allowed_phones or phone in self.allowed_phones
 
 
 settings = Settings()

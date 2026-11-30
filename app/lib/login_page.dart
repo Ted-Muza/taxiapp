@@ -23,7 +23,14 @@ class _LoginPageState extends State<LoginPage> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _server;
+  final TextEditingController _code = TextEditingController();
   bool _busy = false;
+
+  /// Второй шаг: null — ещё вводим имя и номер, 'sms' или 'password' — ждём код.
+  String? _method;
+  String _sentPhone = '';
+  String _sentName = '';
+  String _sentServer = '';
   String? _error;
 
   /// Поле адреса сервера показываем, если адрес не вписан при сборке,
@@ -48,6 +55,7 @@ class _LoginPageState extends State<LoginPage> {
     _name.dispose();
     _phone.dispose();
     _server.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -71,7 +79,37 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final phone =
           digits.length >= 12 && digits.startsWith('998') ? digits : '998$digits';
-      await Api.login(server, phone, name);
+      final method = await Api.loginStart(server, phone, name);
+      if (!mounted) return;
+      setState(() {
+        _method = method;
+        _sentPhone = phone;
+        _sentName = name;
+        _sentServer = server;
+        _code.clear();
+        _busy = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is ApiException ? e.message : t('err_network');
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _verify() async {
+    final code = _code.text.trim();
+    if (code.length < 4) {
+      setState(() => _error = t(_method == 'password' ? 'need_password' : 'need_code'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Api.loginVerify(_sentServer, _sentPhone, _sentName, code);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(builder: (_) => const HomePage()),
@@ -84,6 +122,11 @@ class _LoginPageState extends State<LoginPage> {
       });
     }
   }
+
+  void _back() => setState(() {
+        _method = null;
+        _error = null;
+      });
 
   Future<void> _switchLang() async {
     final next = AppState.instance.lang == 'uz' ? 'ru' : 'uz';
@@ -150,11 +193,16 @@ class _LoginPageState extends State<LoginPage> {
                       ],
                     ),
                     const SizedBox(height: 36),
-                    Text(t('enter_name_phone'),
+                    Text(
+                        t(_method == null
+                            ? 'enter_name_phone'
+                            : _method == 'password'
+                                ? 'enter_password'
+                                : 'enter_code'),
                         style: unb(24,
                             weight: FontWeight.w800, color: Colors.white, height: 1.25)),
                     const SizedBox(height: 10),
-                    Text(t('test_note'),
+                    Text(_method == 'sms' ? '+$_sentPhone' : t('test_note'),
                         style: man(15, color: Brand.headerSub, height: 1.45)),
                   ],
                 ),
@@ -167,30 +215,49 @@ class _LoginPageState extends State<LoginPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
                 children: [
-                  TextField(
-                    controller: _name,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    maxLength: 60,
-                    style: man(18, weight: FontWeight.w700),
-                    decoration: _decoration(t('your_name'), hint: t('name_hint'))
-                        .copyWith(counterText: ''),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    style: man(18, weight: FontWeight.w700),
-                    decoration: _decoration(t('phone'), prefix: '+998 ', hint: '90 123 45 67'),
-                  ),
-                  if (_askServer) ...[
+                  if (_method == null) ...[
+                    TextField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      maxLength: 60,
+                      style: man(18, weight: FontWeight.w700),
+                      decoration: _decoration(t('your_name'), hint: t('name_hint'))
+                          .copyWith(counterText: ''),
+                    ),
                     const SizedBox(height: 16),
                     TextField(
-                      controller: _server,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      style: man(16, weight: FontWeight.w600),
-                      decoration: _decoration(t('server'), hint: 'http://192.168.1.10:8080'),
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      style: man(18, weight: FontWeight.w700),
+                      decoration: _decoration(t('phone'), prefix: '+998 ', hint: '90 123 45 67'),
+                    ),
+                    if (_askServer) ...[
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _server,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        style: man(16, weight: FontWeight.w600),
+                        decoration: _decoration(t('server'), hint: 'http://192.168.1.10:8080'),
+                      ),
+                    ],
+                  ] else ...[
+                    TextField(
+                      controller: _code,
+                      autofocus: true,
+                      obscureText: _method == 'password',
+                      keyboardType: _method == 'password'
+                          ? TextInputType.visiblePassword
+                          : TextInputType.number,
+                      autofillHints:
+                          _method == 'password' ? null : const [AutofillHints.oneTimeCode],
+                      maxLength: _method == 'password' ? 100 : 6,
+                      style: man(22, weight: FontWeight.w700),
+                      decoration:
+                          _decoration(t(_method == 'password' ? 'password' : 'sms_code'))
+                              .copyWith(counterText: ''),
+                      onSubmitted: (_) => _verify(),
                     ),
                   ],
                   if (error != null) ...[
@@ -198,7 +265,16 @@ class _LoginPageState extends State<LoginPage> {
                     Text(error, style: man(14, weight: FontWeight.w600, color: Brand.danger)),
                   ],
                   const SizedBox(height: 20),
-                  PrimaryButton(text: t('continue'), onPressed: _login, busy: _busy),
+                  PrimaryButton(
+                      text: t(_method == null ? 'continue' : 'login'),
+                      onPressed: _method == null ? _login : _verify,
+                      busy: _busy),
+                  if (_method != null)
+                    TextButton(
+                      onPressed: _busy ? null : _back,
+                      child: Text(t('change_number'),
+                          style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                    ),
                   const SizedBox(height: 32),
                   SizedBox(
                     height: 56,

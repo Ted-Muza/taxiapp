@@ -3,7 +3,10 @@
 Приложение знает только этот сервер. Секретный ключ TM API хранится здесь
 и в телефон не попадает.
 """
+import hashlib
+import hmac
 import math
+import secrets
 import sqlite3
 import time
 from collections import defaultdict, deque
@@ -16,6 +19,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import sms
 from .config import normalize_phone, settings
 from .tm import TMClient, TMError, TMUnavailable
 
@@ -95,11 +99,23 @@ async def lifespan(app: FastAPI):
                                 settings.tm_secret, settings.tm_scheme)
     app.state.cache = {}
     _hits.clear()
+    _codes.clear()
     yield
     await app.state.tm.close()
 
 
 app = FastAPI(title="Tarvuz Taxi backend", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def ip_limit(request: Request, call_next):
+    """Общий предел на адрес: приложение столько не шлёт, а перебор и боты упираются."""
+    try:
+        rate_limit("ip:" + client_ip(request), settings.ip_limit_per_min, 60)
+    except HTTPException as exc:
+        return JSONResponse(status_code=429, content={"detail": exc.detail},
+                            headers={"Retry-After": "60"})
+    return await call_next(request)
 
 
 def tm(request: Request) -> TMClient:
@@ -132,9 +148,24 @@ async def cached(request: Request, key: str, ttl: float, loader):
 # ---------- вход ----------
 
 
-class LoginIn(BaseModel):
+class LoginStartIn(BaseModel):
     phone: str = Field(min_length=7, max_length=30)
     name: str = Field(min_length=2, max_length=60)
+
+
+class LoginVerifyIn(LoginStartIn):
+    code: str = Field(min_length=4, max_length=100)
+
+
+CODE_TTL_SEC = 300
+CODE_ATTEMPTS = 5
+# телефон -> (хэш кода, когда истекает, сколько попыток осталось)
+_codes: dict[str, tuple[str, float, int]] = {}
+
+
+def code_hash(phone: str, code: str) -> str:
+    return hmac.new(settings.jwt_secret.encode(), f"{phone}:{code}".encode(),
+                    hashlib.sha256).hexdigest()
 
 
 def clean_name(raw: str) -> str:
@@ -158,18 +189,65 @@ def current_phone(authorization: str = Header(default="")) -> str:
         raise HTTPException(status_code=401, detail="Нужно войти заново") from exc
     phone = str(payload.get("sub", ""))
     # номер могли убрать из списка уже после выдачи токена
-    if phone not in settings.allowed_phones:
+    if not settings.phone_allowed(phone):
         raise HTTPException(status_code=401, detail="Номер не допущен к тесту")
     return phone
 
 
-@app.post("/api/login")
-async def login(body: LoginIn, request: Request):
-    rate_limit("login:" + client_ip(request), limit=10, window_sec=60)
-    phone = normalize_phone(body.phone)
-    if phone not in settings.allowed_phones:
+def checked_phone(raw: str) -> str:
+    phone = normalize_phone(raw)
+    if not 9 <= len(phone) <= 15:
+        raise HTTPException(status_code=422, detail="Проверьте номер телефона")
+    if not settings.phone_allowed(phone):
         raise HTTPException(status_code=403, detail="Этот номер не допущен к тесту")
+    return phone
+
+
+@app.post("/api/login/start")
+async def login_start(body: LoginStartIn, request: Request, client: TMClient = Depends(tm)):
+    """Шаг 1: имя и номер. Тестовому пользователю — пароль, остальным — код в СМС."""
+    rate_limit("login:" + client_ip(request), limit=10, window_sec=60)
+    phone = checked_phone(body.phone)
+    clean_name(body.name)
+    if phone in settings.test_users:
+        return {"method": "password"}
+    if not sms.enabled():
+        raise HTTPException(status_code=503, detail="Вход по СМС пока не подключён")
+    rate_limit("sms:" + phone, limit=3, window_sec=600)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    try:
+        await sms.send_code(client, phone, code)
+    except sms.SmsError as exc:
+        raise HTTPException(status_code=502, detail="Не удалось отправить СМС") from exc
+    _codes[phone] = (code_hash(phone, code), time.monotonic() + CODE_TTL_SEC, CODE_ATTEMPTS)
+    return {"method": "sms", "ttl": CODE_TTL_SEC}
+
+
+@app.post("/api/login/verify")
+async def login_verify(body: LoginVerifyIn, request: Request):
+    """Шаг 2: код из СМС или пароль тестового пользователя."""
+    rate_limit("verify:" + client_ip(request), limit=10, window_sec=60)
+    phone = checked_phone(body.phone)
     name = clean_name(body.name)
+    rate_limit("verify:" + phone, limit=10, window_sec=600)
+    wrong = HTTPException(status_code=401, detail="Неверный код")
+    password = settings.test_users.get(phone)
+    if password is not None:
+        if not hmac.compare_digest(body.code.encode(), password.encode()):
+            raise wrong
+    else:
+        saved = _codes.get(phone)
+        if not saved or time.monotonic() > saved[1]:
+            _codes.pop(phone, None)
+            raise HTTPException(status_code=401, detail="Код устарел, запросите новый")
+        if not hmac.compare_digest(saved[0], code_hash(phone, body.code.strip())):
+            left = saved[2] - 1
+            if left <= 0:
+                _codes.pop(phone, None)
+            else:
+                _codes[phone] = (saved[0], saved[1], left)
+            raise wrong
+        _codes.pop(phone, None)
     save_client(phone, name)
     request.app.state.cache.pop(f"me:{phone}", None)
     return {"token": make_token(phone), "phone": phone, "name": name}

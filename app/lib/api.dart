@@ -138,10 +138,21 @@ class Api {
     return data;
   }
 
-  static Future<void> login(String serverUrl, String phone, String name) async {
+  /// Шаг 1: сервер отвечает, чем подтверждать номер — 'sms' или 'password'.
+  static Future<String> loginStart(String serverUrl, String phone, String name) async {
+    final data = await _send('POST', '/api/login/start',
+        body: {'phone': phone, 'name': name},
+        baseUrl: normalizeUrl(serverUrl),
+        auth: false);
+    return (data['method'] as String?) ?? 'sms';
+  }
+
+  /// Шаг 2: код из СМС или пароль тестового пользователя.
+  static Future<void> loginVerify(
+      String serverUrl, String phone, String name, String code) async {
     final url = normalizeUrl(serverUrl);
-    final data = await _send('POST', '/api/login',
-        body: {'phone': phone, 'name': name}, baseUrl: url, auth: false);
+    final data = await _send('POST', '/api/login/verify',
+        body: {'phone': phone, 'name': name, 'code': code}, baseUrl: url, auth: false);
     await AppState.instance.saveLogin(url, data['token'] as String,
         data['phone'] as String, (data['name'] as String?) ?? name);
   }

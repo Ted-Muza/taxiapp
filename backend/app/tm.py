@@ -154,6 +154,9 @@ class TMClient:
         })
         return int(data["order_id"])
 
+    async def send_sms(self, phone: str, message: str) -> None:
+        await self.post_form("send_sms", {"phone": phone, "message": message})
+
     async def order_state(self, order_id: int) -> dict[str, Any]:
         return await self.get("get_order_state", {"order_id": order_id})
 
