@@ -159,3 +159,44 @@ class TMClient:
     async def change_state(self, order_id: int, new_state: int) -> None:
         await self.post_form("change_order_state",
                              {"order_id": order_id, "new_state": new_state})
+
+    async def order_states(self) -> list[dict[str, Any]]:
+        data = await self.get("get_order_states_list")
+        return data.get("order_states", [])
+
+    async def addresses_like(self, text: str, limit: int = 10) -> list[dict[str, Any]]:
+        data = await self.get("get_addresses_like2", {
+            "get_streets": "true", "get_points": "true", "get_houses": "true",
+            "address": text, "max_addresses_count": limit,
+        })
+        return data.get("addresses", [])
+
+    async def nearest_address(self, lat: float, lon: float, radius: int = 200) -> dict[str, Any]:
+        return await self.get("find_nearest_address",
+                              {"lat": lat, "lon": lon, "radius": radius})
+
+    async def driver_info(self, driver_id: int) -> dict[str, Any]:
+        return await self.get("get_driver_info", {"driver_id": driver_id})
+
+    async def crews_coords(self) -> list[dict[str, Any]]:
+        data = await self.get("get_crews_coords")
+        return data.get("crews_coords", [])
+
+    async def current_orders(self, phone: str) -> list[dict[str, Any]]:
+        data = await self.get("get_current_orders", {"phone": phone})
+        return data.get("orders", [])
+
+    async def finished_orders(self, phone: str, start: str, finish: str) -> list[dict[str, Any]]:
+        data = await self.get("get_finished_orders",
+                              {"start_time": start, "finish_time": finish, "phone": phone})
+        return data.get("orders", [])
+
+    async def analyze_phone(self, phone: str) -> dict[str, Any]:
+        return await self.get("analyze_phone", {"phone": phone, "search_in_clients": "true"})
+
+    async def client_info(self, client_id: int) -> dict[str, Any]:
+        return await self.get("get_client_info", {"client_id": client_id})
+
+    async def save_feedback(self, *, phone: str, order_id: int, rating: int, text: str) -> None:
+        await self.post_json("save_client_feed_back", {
+            "phone": phone, "rating": rating, "text": text, "order_id": order_id})

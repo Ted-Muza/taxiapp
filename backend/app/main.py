@@ -3,14 +3,16 @@
 Приложение знает только этот сервер. Секретный ключ TM API хранится здесь
 и в телефон не попадает.
 """
+import math
 import sqlite3
 import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -42,6 +44,30 @@ def order_owner(order_id: int) -> str | None:
     return row[0] if row else None
 
 
+# ---------- защита от перебора и спама ----------
+
+_hits: dict[str, deque[float]] = defaultdict(deque)
+
+
+def rate_limit(key: str, limit: int, window_sec: int) -> None:
+    now = time.monotonic()
+    q = _hits[key]
+    while q and now - q[0] > window_sec:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(status_code=429, detail="Слишком много запросов, попробуйте позже")
+    q.append(now)
+
+
+def client_ip(request: Request) -> str:
+    if settings.trust_proxy:
+        forwarded = (request.headers.get("cf-connecting-ip")
+                     or request.headers.get("x-forwarded-for", "").split(",")[0].strip())
+        if forwarded:
+            return forwarded
+    return request.client.host if request.client else "unknown"
+
+
 # ---------- приложение ----------
 
 
@@ -51,11 +77,13 @@ async def lifespan(app: FastAPI):
     if getattr(app.state, "tm", None) is None:
         app.state.tm = TMClient(settings.tm_host, settings.tm_port,
                                 settings.tm_secret, settings.tm_scheme)
+    app.state.cache = {}
+    _hits.clear()
     yield
     await app.state.tm.close()
 
 
-app = FastAPI(title="Taxi app backend", lifespan=lifespan)
+app = FastAPI(title="Tarvuz Taxi backend", lifespan=lifespan)
 
 
 def tm(request: Request) -> TMClient:
@@ -72,6 +100,17 @@ async def tm_error(_: Request, exc: TMError):
     return JSONResponse(status_code=502,
                         content={"detail": "Такси-Мастер отклонил запрос",
                                  "tm_code": exc.code, "tm_descr": exc.descr})
+
+
+async def cached(request: Request, key: str, ttl: float, loader):
+    """Небольшой кэш, чтобы не дёргать Такси-Мастер на каждый запрос приложения."""
+    cache: dict[str, tuple[float, Any]] = request.app.state.cache
+    hit = cache.get(key)
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    value = await loader()
+    cache[key] = (time.monotonic(), value)
+    return value
 
 
 # ---------- вход ----------
@@ -100,37 +139,12 @@ def current_phone(authorization: str = Header(default="")) -> str:
 
 
 @app.post("/api/login")
-async def login(body: LoginIn):
+async def login(body: LoginIn, request: Request):
+    rate_limit("login:" + client_ip(request), limit=10, window_sec=60)
     phone = normalize_phone(body.phone)
     if phone not in settings.allowed_phones:
         raise HTTPException(status_code=403, detail="Этот номер не допущен к тесту")
     return {"token": make_token(phone), "phone": phone}
-
-
-# ---------- тарифы и цена ----------
-
-
-class Point(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
-    text: str = Field(default="", max_length=200)
-
-
-class QuoteIn(BaseModel):
-    src: Point
-    dst: Point
-
-
-def now_tm() -> str:
-    """Время в формате Такси-Мастера. Посредник стоит на том же компьютере,
-    поэтому местное время совпадает с временем сервера ТМ."""
-    return datetime.now().strftime("%Y%m%d%H%M%S")
-
-
-async def allowed_tariffs(client: TMClient) -> list[dict[str, Any]]:
-    by_id = {t["id"]: t for t in await client.tariffs()}
-    return [by_id[i] for i in settings.tariff_ids
-            if i in by_id and by_id[i].get("is_active", True)]
 
 
 @app.get("/api/health")
@@ -148,12 +162,149 @@ async def health(client: TMClient = Depends(tm)):
     return {"ok": True}
 
 
+# ---------- профиль: имя и бонусы ----------
+
+
+@app.get("/api/me")
+async def me(request: Request, phone: str = Depends(current_phone),
+             client: TMClient = Depends(tm)):
+    async def load() -> dict[str, Any]:
+        result: dict[str, Any] = {"phone": phone, "name": "", "bonus": 0}
+        try:
+            found = await client.analyze_phone(phone)
+            client_id = found.get("id")
+            if client_id and "client" in str(found.get("phone_type", "")).lower():
+                info = await client.client_info(int(client_id))
+                result["name"] = str(info.get("name") or "").strip()
+                result["bonus"] = info.get("bonus_balance") or 0
+        except TMError:
+            pass  # клиента с таким номером в базе ещё нет
+        return result
+
+    return await cached(request, f"me:{phone}", 60, load)
+
+
+# ---------- адреса ----------
+
+
+class Point(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    text: str = Field(default="", max_length=200)
+
+
+def address_label(a: dict[str, Any]) -> tuple[str, str]:
+    """Название адреса и подпись (город) из ответа Такси-Мастера."""
+    point = str(a.get("point") or "").strip()
+    street = str(a.get("street") or "").strip()
+    house = str(a.get("house") or "").strip()
+    line = " ".join(x for x in (street, house) if x)
+    title = point or line
+    sub_parts = [x for x in (line if point else "", str(a.get("city") or "").strip()) if x]
+    return title, ", ".join(sub_parts)
+
+
+def coords_of(a: dict[str, Any]) -> tuple[float, float] | None:
+    c = a.get("coords")
+    if isinstance(c, list):
+        c = c[0] if c else None
+    if isinstance(c, dict) and c.get("lat") and c.get("lon"):
+        return float(c["lat"]), float(c["lon"])
+    return None
+
+
+@app.get("/api/addresses")
+async def addresses(q: str = Query(min_length=2, max_length=80),
+                    phone: str = Depends(current_phone), client: TMClient = Depends(tm)):
+    """Подсказки адресов по введённому тексту."""
+    rate_limit("addr:" + phone, limit=60, window_sec=60)
+    try:
+        found = await client.addresses_like(q.strip())
+    except TMError:
+        found = []
+    items = []
+    for a in found:
+        coords = coords_of(a)
+        title, sub = address_label(a)
+        if coords and title:
+            items.append({"title": title, "sub": sub, "lat": coords[0], "lon": coords[1]})
+    return {"items": items}
+
+
+@app.get("/api/reverse")
+async def reverse(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+                  phone: str = Depends(current_phone), client: TMClient = Depends(tm)):
+    """Адрес по точке на карте. Пустая строка, если рядом ничего не нашлось."""
+    rate_limit("rev:" + phone, limit=90, window_sec=60)
+    try:
+        title, _ = address_label(await client.nearest_address(lat, lon))
+    except TMError:
+        title = ""
+    return {"title": title}
+
+
+# ---------- машины рядом ----------
+
+
+def distance_km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 6371.0 * 2 * math.asin(math.sqrt(h))
+
+
+@app.get("/api/cars")
+async def cars(request: Request, lat: float = Query(ge=-90, le=90),
+               lon: float = Query(ge=-180, le=180),
+               phone: str = Depends(current_phone), client: TMClient = Depends(tm)):
+    """Свободные машины в радиусе 5 км — только координаты, без данных об экипаже."""
+    async def load() -> list[dict[str, Any]]:
+        try:
+            return await client.crews_coords()
+        except TMError:
+            return []  # код 100: координат нет ни у одного экипажа
+
+    crews = await cached(request, "crews", 10, load)
+    result = []
+    for c in crews:
+        kind = str(c.get("state_kind") or "")
+        if kind == "on_order" or "not" in kind or not c.get("lat") or not c.get("lon"):
+            continue
+        point = (float(c["lat"]), float(c["lon"]))
+        if distance_km((lat, lon), point) <= 5:
+            result.append({"lat": point[0], "lon": point[1],
+                           "direction": c.get("direction") or 0})
+    return {"cars": result[:15]}
+
+
+# ---------- тарифы и цена ----------
+
+
+class QuoteIn(BaseModel):
+    src: Point
+    dst: Point
+
+
+def now_tm() -> str:
+    """Время в формате Такси-Мастера. Посредник стоит на том же компьютере,
+    поэтому местное время совпадает с временем сервера ТМ."""
+    return datetime.now().strftime("%Y%m%d%H%M%S")
+
+
+async def allowed_tariffs(request: Request, client: TMClient) -> list[dict[str, Any]]:
+    tariffs = await cached(request, "tariffs", 300, client.tariffs)
+    by_id = {t["id"]: t for t in tariffs}
+    return [by_id[i] for i in settings.tariff_ids
+            if i in by_id and by_id[i].get("is_active", True)]
+
+
 @app.post("/api/quote")
-async def quote(body: QuoteIn, phone: str = Depends(current_phone),
+async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_phone),
                 client: TMClient = Depends(tm)):
     """Цена поездки по каждому разрешённому тарифу."""
+    rate_limit("quote:" + phone, limit=30, window_sec=60)
     result = []
-    for tariff in await allowed_tariffs(client):
+    for tariff in await allowed_tariffs(request, client):
         try:
             cost = await client.calc_cost(
                 tariff_id=tariff["id"], crew_group_id=settings.crew_group_id,
@@ -188,6 +339,7 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
                        client: TMClient = Depends(tm)):
     if body.tariff_id not in settings.tariff_ids:
         raise HTTPException(status_code=400, detail="Тариф недоступен")
+    rate_limit("order:" + phone, limit=5, window_sec=600)
     order_id = await client.create_order(
         tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
         phone=phone, source_time=now_tm(),
@@ -199,9 +351,21 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
     return {"order_id": order_id}
 
 
-def own_order(order_id: int, phone: str) -> None:
-    if order_owner(order_id) != phone:
-        raise HTTPException(status_code=404, detail="Заказ не найден")
+async def own_order(order_id: int, phone: str, client: TMClient) -> dict[str, Any] | None:
+    """Проверяет, что заказ принадлежит этому номеру. Заказ, принятый оператором
+    по телефону, тоже считается своим — сверяем номер в самом заказе."""
+    owner = order_owner(order_id)
+    if owner == phone:
+        return None
+    if owner is None:
+        try:
+            state = await client.order_state(order_id)
+        except TMError:
+            state = {}
+        if phone and normalize_phone(str(state.get("phone") or "")) == phone:
+            save_order(order_id, phone)
+            return state
+    raise HTTPException(status_code=404, detail="Заказ не найден")
 
 
 def crew_point(raw: Any) -> dict[str, float] | None:
@@ -213,20 +377,75 @@ def crew_point(raw: Any) -> dict[str, float] | None:
     return None
 
 
+def eta_minutes(crew: dict[str, float] | None, s: dict[str, Any]) -> int | None:
+    """Грубая оценка подачи: расстояние по прямой с запасом 40 % при 25 км/ч."""
+    if not crew or not s.get("source_lat") or not s.get("source_lon"):
+        return None
+    km = distance_km((crew["lat"], crew["lon"]),
+                     (float(s["source_lat"]), float(s["source_lon"])))
+    return max(1, round(km * 1.4 / 25 * 60))
+
+
+async def driver_card(request: Request, client: TMClient, driver_id: Any) -> dict[str, str]:
+    if not driver_id or not (settings.show_driver_name or settings.show_driver_phone):
+        return {"name": "", "phone": ""}
+
+    async def load() -> dict[str, str]:
+        try:
+            d = await client.driver_info(int(driver_id))
+        except TMError:
+            return {"name": "", "phone": ""}
+        name = str(d.get("name_for_taxophone") or "").strip()
+        if not name:  # в базе ФИО целиком — клиенту показываем только имя
+            parts = str(d.get("name") or "").split()
+            name = parts[1] if len(parts) > 1 else (parts[0] if parts else "")
+        phone = str(d.get("mobile_phone") or "").strip()
+        for p in d.get("phones") or []:
+            if p.get("use_for_call") and p.get("phone"):
+                phone = str(p["phone"]).strip()
+                break
+        return {"name": name if settings.show_driver_name else "",
+                "phone": phone if settings.show_driver_phone else ""}
+
+    return await cached(request, f"driver:{driver_id}", 600, load)
+
+
+@app.get("/api/orders/active")
+async def active_order(phone: str = Depends(current_phone), client: TMClient = Depends(tm)):
+    """Текущий заказ этого номера, в том числе принятый оператором по телефону."""
+    try:
+        orders = await client.current_orders(phone)
+    except TMError:
+        orders = []
+    for o in orders:
+        order_id = o.get("order_id") or o.get("id")
+        if order_id and not o.get("is_prior"):
+            save_order(int(order_id), phone)
+            return {"order_id": int(order_id)}
+    return {"order_id": None}
+
+
 @app.get("/api/orders/{order_id}")
-async def order_status(order_id: int, phone: str = Depends(current_phone),
+async def order_status(order_id: int, request: Request, phone: str = Depends(current_phone),
                        client: TMClient = Depends(tm)):
-    own_order(order_id, phone)
-    s = await client.order_state(order_id)
+    s = await own_order(order_id, phone, client) or await client.order_state(order_id)
     car = " ".join(str(s.get(k, "")).strip()
                    for k in ("car_color", "car_mark", "car_model")).strip()
+    crew = crew_point(s.get("crew_coords"))
+    kind = s.get("state_kind")
+    driver = await driver_card(request, client, s.get("driver_id"))
     return {
         "order_id": order_id,
         "state_id": s.get("state_id"),
-        "state_kind": s.get("state_kind"),
+        "state_kind": kind,
         "car": car,
         "car_number": s.get("car_number") or "",
-        "crew": crew_point(s.get("crew_coords")),
+        "crew": crew,
+        "eta_min": eta_minutes(crew, s) if kind == "driver_assigned" else None,
+        "driver_name": driver["name"],
+        "driver_phone": driver["phone"],
+        "from": s.get("source") or "",
+        "to": s.get("destination") or "",
         "sum": s.get("total_sum") or s.get("sum"),
     }
 
@@ -234,6 +453,64 @@ async def order_status(order_id: int, phone: str = Depends(current_phone),
 @app.post("/api/orders/{order_id}/cancel")
 async def cancel_order(order_id: int, phone: str = Depends(current_phone),
                        client: TMClient = Depends(tm)):
-    own_order(order_id, phone)
+    await own_order(order_id, phone, client)
     await client.change_state(order_id, settings.cancel_state_id)
     return {"ok": True}
+
+
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    text: str = Field(default="", max_length=500)
+
+
+@app.post("/api/orders/{order_id}/review")
+async def review(order_id: int, body: ReviewIn, phone: str = Depends(current_phone),
+                 client: TMClient = Depends(tm)):
+    await own_order(order_id, phone, client)
+    rate_limit(f"review:{phone}:{order_id}", limit=2, window_sec=3600)
+    await client.save_feedback(phone=phone, order_id=order_id,
+                               rating=body.rating, text=body.text.strip())
+    return {"ok": True}
+
+
+# ---------- история поездок ----------
+
+
+def iso_time(tm_time: Any) -> str:
+    """'20261129180002' -> '2026-11-29T18:00:02'"""
+    t = str(tm_time or "")
+    if len(t) < 14:
+        return ""
+    return f"{t[0:4]}-{t[4:6]}-{t[6:8]}T{t[8:10]}:{t[10:12]}:{t[12:14]}"
+
+
+@app.get("/api/history")
+async def history(request: Request, phone: str = Depends(current_phone),
+                  client: TMClient = Depends(tm)):
+    """Последние 30 поездок за 90 дней."""
+    rate_limit("hist:" + phone, limit=20, window_sec=60)
+    states = await cached(request, "states", 3600, client.order_states)
+    finished_ids = {s["id"] for s in states if s.get("state_type") == "finished"}
+    now = datetime.now()
+    try:
+        orders = await client.finished_orders(
+            phone, (now - timedelta(days=90)).strftime("%Y%m%d%H%M%S"),
+            now.strftime("%Y%m%d%H%M%S"))
+    except TMError:
+        orders = []
+    items = []
+    for o in orders:
+        order_id = o.get("id") or o.get("order_id")
+        if not order_id:
+            continue
+        save_order(int(order_id), phone)
+        items.append({
+            "order_id": int(order_id),
+            "time": iso_time(o.get("finish_time") or o.get("source_time") or o.get("start_time")),
+            "from": o.get("source") or "",
+            "to": o.get("destination") or "",
+            "sum": o.get("total_sum") or o.get("sum") or 0,
+            "finished": o.get("state_id") in finished_ids,
+        })
+    items.sort(key=lambda x: x["time"], reverse=True)
+    return {"items": items[:30]}

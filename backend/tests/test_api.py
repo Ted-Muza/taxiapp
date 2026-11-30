@@ -51,11 +51,53 @@ def fake_tm(request: httpx.Request) -> httpx.Response:
         calls.append((name, json.loads(request.content)))
         return ok({"order_id": 225686})
     if name == "get_order_state":
-        assert request.url.params["order_id"] == "225686"
+        if request.url.params["order_id"] != "225686":
+            return httpx.Response(200, json={"code": 100, "descr": "Order not found", "data": {}})
         return ok({"order_id": 225686, "state_id": 7, "state_kind": "driver_assigned",
                    "car_mark": "Chevrolet", "car_model": "Cobalt", "car_color": "белый",
-                   "car_number": "01A123BC", "total_sum": 6800,
+                   "car_number": "01A123BC", "total_sum": 6800, "driver_id": 7,
+                   "phone": "998998998525", "source": "Bozor", "destination": "Shifoxona",
+                   "source_lat": 40.8118, "source_lon": 69.2055,
                    "crew_coords": {"lat": 40.81, "lon": 69.2}})
+    if name == "get_order_states_list":
+        return ok({"order_states": [{"id": 4, "name": "Выполнен", "state_type": "finished"},
+                                    {"id": 34, "name": "Клиент отказался", "state_type": "aborted"}]})
+    if name == "get_addresses_like2":
+        assert request.url.params["address"] == "shif"
+        return ok({"addresses": [
+            {"point": "Tuman shifoxonasi", "street": "Mustaqillik", "house": "12", "city": "Bo'ka",
+             "coords": {"lat": 40.82, "lon": 69.2}},
+            {"street": "Shifokorlar", "house": "", "city": "Bo'ka", "coords": {"lat": 0, "lon": 0}},
+        ]})
+    if name == "find_nearest_address":
+        return ok({"street": "Navoiy", "house": "5", "city": "Bo'ka",
+                   "coords": {"lat": 40.81, "lon": 69.2}})
+    if name == "get_driver_info":
+        return ok({"driver_id": 7, "name": "Karimov Akmal Rustamovich",
+                   "mobile_phone": "998901112233"})
+    if name == "get_crews_coords":
+        return ok({"crews_coords": [
+            {"crew_id": 1, "lat": 40.812, "lon": 69.206, "direction": 90, "state_kind": "waiting"},
+            {"crew_id": 2, "lat": 40.813, "lon": 69.207, "direction": 0, "state_kind": "on_order"},
+            {"crew_id": 3, "lat": 41.3, "lon": 69.3, "direction": 0, "state_kind": "waiting"},
+        ]})
+    if name == "get_current_orders":
+        return ok({"orders": [{"order_id": 777, "is_prior": False}]})
+    if name == "get_finished_orders":
+        assert request.url.params["phone"] == "998998998525"
+        return ok({"orders": [
+            {"id": 100, "state_id": 4, "finish_time": "20261128220509", "source": "SQB BANK",
+             "destination": "Bozor", "total_sum": 6800},
+            {"id": 101, "state_id": 34, "finish_time": "20261129101500", "source": "Uy",
+             "destination": "", "total_sum": 0},
+        ]})
+    if name == "analyze_phone":
+        return ok({"phone_type": "client", "id": 55})
+    if name == "get_client_info":
+        return ok({"client_id": 55, "name": "muzaffar aka", "bonus_balance": 5433.3})
+    if name == "save_client_feed_back":
+        calls.append((name, json.loads(request.content)))
+        return ok({})
     if name == "change_order_state":
         calls.append((name, request.content.decode()))
         return ok({"order_id": 225686, "new_state": 34})
@@ -164,3 +206,59 @@ def test_falls_back_to_http_when_https_answer_is_not_json(client):
     app.state.tm = TMClient("127.0.0.1", 9089, SECRET, "auto",
                             transport=httpx.MockTransport(mixed))
     assert client.get("/api/health").json() == {"ok": True}
+
+
+def test_address_search_and_reverse(client):
+    headers = auth(client)
+    r = client.get("/api/addresses", params={"q": "shif"}, headers=headers).json()
+    # адрес без координат отброшен
+    assert r["items"] == [{"title": "Tuman shifoxonasi", "sub": "Mustaqillik 12, Bo'ka",
+                           "lat": 40.82, "lon": 69.2}]
+    r = client.get("/api/reverse", params={"lat": 40.81, "lon": 69.2}, headers=headers).json()
+    assert r == {"title": "Navoiy 5"}
+    assert client.get("/api/addresses", params={"q": "shif"}).status_code == 401
+
+
+def test_cars_nearby_only_free_and_close(client):
+    r = client.get("/api/cars", params={"lat": 40.8118, "lon": 69.2055}, headers=auth(client))
+    assert r.json() == {"cars": [{"lat": 40.812, "lon": 69.206, "direction": 90}]}
+
+
+def test_status_has_driver_name_eta_but_hides_phone(client):
+    headers = auth(client)
+    client.post("/api/orders", json={**ROUTE, "tariff_id": 46}, headers=headers)
+    s = client.get("/api/orders/225686", headers=headers).json()
+    assert s["driver_name"] == "Akmal"      # только имя, без фамилии
+    assert s["driver_phone"] == ""          # телефон водителя по умолчанию скрыт
+    assert s["eta_min"] >= 1
+    assert s["from"] == "Bozor" and s["to"] == "Shifoxona"
+
+
+def test_phone_order_is_visible_in_app(client):
+    headers = auth(client)
+    assert client.get("/api/orders/active", headers=headers).json() == {"order_id": 777}
+    # заказ 225686 создан не через приложение, но номер в нём совпадает
+    assert client.get("/api/orders/225686", headers=headers).status_code == 200
+
+
+def test_history_profile_and_review(client):
+    headers = auth(client)
+    items = client.get("/api/history", headers=headers).json()["items"]
+    assert [i["order_id"] for i in items] == [101, 100]          # новые сверху
+    assert items[1] == {"order_id": 100, "time": "2026-11-28T22:05:09", "from": "SQB BANK",
+                        "to": "Bozor", "sum": 6800, "finished": True}
+    assert items[0]["finished"] is False
+    me = client.get("/api/me", headers=headers).json()
+    assert me == {"phone": "998998998525", "name": "muzaffar aka", "bonus": 5433.3}
+    r = client.post("/api/orders/100/review", json={"rating": 5, "text": "Rahmat"}, headers=headers)
+    assert r.json() == {"ok": True}
+    assert calls[-1] == ("save_client_feed_back", {"phone": "998998998525", "rating": 5,
+                                                   "text": "Rahmat", "order_id": 100})
+    assert client.post("/api/orders/100/review", json={"rating": 9}, headers=headers).status_code == 422
+
+
+def test_order_spam_is_limited(client):
+    headers = auth(client)
+    codes = [client.post("/api/orders", json={**ROUTE, "tariff_id": 46}, headers=headers).status_code
+             for _ in range(6)]
+    assert codes == [200] * 5 + [429]

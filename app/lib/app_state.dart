@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Адрес посредника по умолчанию. Задаётся при сборке:
@@ -24,6 +26,9 @@ class AppState {
   double? orderLat;
   double? orderLon;
 
+  /// Недавние адреса назначения: {title, lat, lon}, новые сверху.
+  List<Map<String, dynamic>> recents = <Map<String, dynamic>>[];
+
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     serverUrl = _prefs.getString('serverUrl') ?? defaultServerUrl;
@@ -36,6 +41,12 @@ class AppState {
     orderTariff = _prefs.getString('orderTariff') ?? '';
     orderLat = _prefs.getDouble('orderLat');
     orderLon = _prefs.getDouble('orderLon');
+    try {
+      final raw = jsonDecode(_prefs.getString('recents') ?? '[]') as List<dynamic>;
+      recents = raw.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      recents = <Map<String, dynamic>>[];
+    }
   }
 
   bool get loggedIn => token.isNotEmpty && serverUrl.isNotEmpty;
@@ -82,5 +93,13 @@ class AppState {
     await _prefs.setString('orderTariff', tariff);
     await _prefs.setDouble('orderLat', lat);
     await _prefs.setDouble('orderLon', lon);
+  }
+
+  Future<void> addRecent(String title, double lat, double lon) async {
+    if (title.isEmpty) return;
+    recents.removeWhere((r) => r['title'] == title);
+    recents.insert(0, <String, dynamic>{'title': title, 'lat': lat, 'lon': lon});
+    if (recents.length > 5) recents = recents.sublist(0, 5);
+    await _prefs.setString('recents', jsonEncode(recents));
   }
 }

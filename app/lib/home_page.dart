@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'api.dart';
 import 'app_state.dart';
+import 'history_page.dart';
 import 'login_page.dart';
 import 'order_page.dart';
+import 'search_page.dart';
 import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -32,28 +37,134 @@ class _HomePageState extends State<HomePage> {
   bool _busy = false;
   String? _error;
 
+  String _addr = ''; // адрес под меткой, если Такси-Мастер его знает
+  Timer? _addrTimer;
+  Timer? _carsTimer;
+  List<GeoPoint> _cars = <GeoPoint>[];
+  num _bonus = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+    _carsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadCars());
+  }
+
   @override
   void dispose() {
+    _addrTimer?.cancel();
+    _carsTimer?.cancel();
     _landmark.dispose();
     super.dispose();
   }
 
-  GeoPoint _centerPoint() {
-    final c = _map.camera.center;
-    return GeoPoint(c.latitude, c.longitude, _landmark.text.trim());
+  /// Бонусы и заказ, который уже идёт (например, принят оператором по телефону).
+  Future<void> _loadProfile() async {
+    try {
+      final active = await Api.activeOrder();
+      if (active != null) {
+        await AppState.instance.setOrderInfo('', '', '', defaultCenter.latitude, defaultCenter.longitude);
+        await AppState.instance.setActiveOrder(active);
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => OrderPage(orderId: active)),
+        );
+        return;
+      }
+      final me = await Api.me();
+      if (mounted) setState(() => _bonus = me.bonus);
+    } catch (e) {
+      if (e is ApiException && e.status == 401) _logout();
+    }
   }
 
-  void _confirmSrc() {
-    setState(() {
-      _src = _centerPoint();
-      _landmark.clear();
-      _error = null;
-      _step = _Step.pickDst;
+  Future<void> _loadCars() async {
+    if (_step != _Step.pickSrc || !mounted) return;
+    try {
+      final c = _map.camera.center;
+      final cars = await Api.cars(c.latitude, c.longitude);
+      if (mounted) setState(() => _cars = cars);
+    } catch (_) {
+      // машины на карте — украшение, без них экран работает
+    }
+  }
+
+  /// Ставит карту на место, где находится клиент.
+  Future<void> _locate() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition()
+          .timeout(const Duration(seconds: 10));
+      if (!mounted || _step != _Step.pickSrc) return;
+      _map.move(LatLng(pos.latitude, pos.longitude), 16);
+      _scheduleAddress();
+      _loadCars();
+    } catch (_) {
+      // геолокация недоступна — клиент двигает карту сам
+    }
+  }
+
+  void _scheduleAddress() {
+    if (_step == _Step.choose) return;
+    _addrTimer?.cancel();
+    _addrTimer = Timer(const Duration(milliseconds: 700), () async {
+      try {
+        final c = _map.camera.center;
+        final title = await Api.reverse(c.latitude, c.longitude);
+        if (mounted) setState(() => _addr = title);
+      } catch (_) {
+        if (mounted) setState(() => _addr = '');
+      }
     });
   }
 
-  Future<void> _confirmDst() async {
-    final dst = _centerPoint();
+  GeoPoint _centerPoint() {
+    final c = _map.camera.center;
+    final mark = _landmark.text.trim();
+    final text = mark.isEmpty ? _addr : (_addr.isEmpty ? mark : '$_addr ($mark)');
+    return GeoPoint(c.latitude, c.longitude, text);
+  }
+
+  /// «Qayerga boramiz?»: запоминаем подачу и открываем поиск адреса.
+  Future<void> _openSearch() async {
+    final src = _centerPoint();
+    final result = await Navigator.of(context).push<SearchResult>(
+      MaterialPageRoute<SearchResult>(
+        builder: (_) => SearchPage(
+            pickupTitle: src.text.isEmpty ? t('pickup_default') : src.text),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final picked = result.address;
+    if (picked != null) {
+      setState(() {
+        _src = src;
+        _landmark.clear();
+      });
+      await _setDestination(GeoPoint(picked.lat, picked.lon, picked.title));
+      return;
+    }
+    setState(() {
+      _src = src;
+      _landmark.clear();
+      _addr = '';
+      _error = null;
+      _step = _Step.pickDst;
+    });
+    _scheduleAddress();
+  }
+
+  Future<void> _setDestination(GeoPoint dst) async {
+    final src = _src;
+    if (src == null) return;
     setState(() {
       _dst = dst;
       _landmark.clear();
@@ -61,7 +172,7 @@ class _HomePageState extends State<HomePage> {
       _error = null;
     });
     try {
-      final quotes = await Api.quote(_src!, dst);
+      final quotes = await Api.quote(src, dst);
       if (!mounted) return;
       setState(() {
         _quotes = quotes;
@@ -69,8 +180,47 @@ class _HomePageState extends State<HomePage> {
         _step = _Step.choose;
         _busy = false;
       });
+      _map.fitCamera(CameraFit.bounds(
+        bounds: LatLngBounds.fromPoints(
+            [LatLng(src.lat, src.lon), LatLng(dst.lat, dst.lon)]),
+        padding: const EdgeInsets.all(80),
+        maxZoom: 16,
+      ));
     } catch (e) {
       _fail(e);
+    }
+  }
+
+  Future<void> _confirmDst() => _setDestination(_centerPoint());
+
+  Future<void> _openMenu() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.history, color: Brand.rind),
+              title: Text(t('history'), style: man(16, weight: FontWeight.w600)),
+              onTap: () => Navigator.of(ctx).pop('history'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout, color: Brand.danger),
+              title: Text(t('logout'), style: man(16, weight: FontWeight.w600)),
+              onTap: () => Navigator.of(ctx).pop('logout'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'history') {
+      await Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const HistoryPage()));
+    } else if (action == 'logout') {
+      await _logout();
     }
   }
 
@@ -99,6 +249,7 @@ class _HomePageState extends State<HomePage> {
         src.lat,
         src.lon,
       );
+      await AppState.instance.addRecent(dst.text, dst.lat, dst.lon);
       await AppState.instance.setActiveOrder(id);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -131,7 +282,9 @@ class _HomePageState extends State<HomePage> {
         _step = _Step.pickSrc;
         _src = null;
       }
+      _addr = '';
     });
+    _scheduleAddress();
   }
 
   Future<void> _logout() async {
@@ -175,6 +328,16 @@ class _HomePageState extends State<HomePage> {
     final dst = _dst;
     if (dst != null) markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
     if (src != null) markers.add(logoMarker(LatLng(src.lat, src.lon)));
+    if (_step == _Step.pickSrc) {
+      for (final c in _cars) {
+        markers.add(Marker(
+          point: LatLng(c.lat, c.lon),
+          width: 30,
+          height: 30,
+          child: const Icon(Icons.local_taxi, size: 26, color: Brand.ink),
+        ));
+      }
+    }
     return markers;
   }
 
@@ -190,9 +353,17 @@ class _HomePageState extends State<HomePage> {
               children: [
                 FlutterMap(
                   mapController: _map,
-                  options: const MapOptions(
+                  options: MapOptions(
                     initialCenter: defaultCenter,
                     initialZoom: 15,
+                    onMapReady: () {
+                      _locate();
+                      _scheduleAddress();
+                      _loadCars();
+                    },
+                    onPositionChanged: (camera, hasGesture) {
+                      if (hasGesture) _scheduleAddress();
+                    },
                   ),
                   children: [
                     mapTiles(),
@@ -254,16 +425,47 @@ class _HomePageState extends State<HomePage> {
                               onPressed: _busy ? null : _back,
                             ),
                           const Spacer(),
+                          if (_bonus > 0 && _step == _Step.pickSrc) ...[
+                            Container(
+                              height: 48,
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(24),
+                                boxShadow: softShadow,
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.card_giftcard,
+                                      size: 18, color: Brand.green),
+                                  const SizedBox(width: 6),
+                                  Text('${money(_bonus)} ${t('bonus')}',
+                                      style: man(13, weight: FontWeight.w700)),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           MapButton(
-                            icon: Icons.logout,
-                            tooltip: t('logout'),
-                            onPressed: _logout,
+                            icon: Icons.menu,
+                            tooltip: t('menu'),
+                            onPressed: _openMenu,
                           ),
                         ],
                       ),
                     ),
                   ),
                 ),
+                if (_step == _Step.pickSrc)
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: MapButton(
+                      icon: Icons.my_location,
+                      tooltip: t('my_location'),
+                      onPressed: _locate,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -304,7 +506,25 @@ class _HomePageState extends State<HomePage> {
   List<Widget> _pickPanel() {
     if (_step == _Step.pickSrc) {
       return [
-        Text(t('pickup_here'), style: man(14, weight: FontWeight.w600, color: Brand.grey)),
+        Row(
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Brand.green, width: 3),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(_addr.isEmpty ? t('pickup_here') : _addr,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: man(14, weight: FontWeight.w600, color: Brand.grey)),
+            ),
+          ],
+        ),
         const SizedBox(height: 12),
         _landmarkField(),
         const SizedBox(height: 12),
@@ -312,7 +532,7 @@ class _HomePageState extends State<HomePage> {
         SizedBox(
           height: 60,
           child: FilledButton(
-            onPressed: _confirmSrc,
+            onPressed: _openSearch,
             style: FilledButton.styleFrom(
               backgroundColor: Brand.light,
               foregroundColor: Brand.ink,
@@ -335,7 +555,10 @@ class _HomePageState extends State<HomePage> {
     return [
       Text(t('where_to'), style: unb(18)),
       const SizedBox(height: 4),
-      Text(t('move_map'), style: man(13, color: Brand.grey)),
+      Text(_addr.isEmpty ? t('move_map') : _addr,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: man(13, color: Brand.grey)),
       const SizedBox(height: 12),
       _landmarkField(),
       const SizedBox(height: 12),

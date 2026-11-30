@@ -32,6 +32,30 @@ class TariffQuote {
   final String car; // spark | cobalt | labo | ""
 }
 
+class AddressItem {
+  AddressItem(this.title, this.sub, this.lat, this.lon);
+  final String title;
+  final String sub;
+  final double lat;
+  final double lon;
+}
+
+class Me {
+  Me(this.name, this.bonus);
+  final String name;
+  final num bonus;
+}
+
+class HistoryItem {
+  HistoryItem(this.orderId, this.time, this.from, this.to, this.sum, this.finished);
+  final int orderId;
+  final DateTime? time;
+  final String from;
+  final String to;
+  final num sum;
+  final bool finished;
+}
+
 class OrderStatus {
   OrderStatus({
     required this.stateKind,
@@ -40,6 +64,11 @@ class OrderStatus {
     required this.sum,
     this.crewLat,
     this.crewLon,
+    this.etaMin,
+    this.driverName = '',
+    this.driverPhone = '',
+    this.from = '',
+    this.to = '',
   });
   final String stateKind;
   final String car;
@@ -47,6 +76,11 @@ class OrderStatus {
   final num? sum;
   final double? crewLat;
   final double? crewLon;
+  final int? etaMin;
+  final String driverName;
+  final String driverPhone;
+  final String from;
+  final String to;
 
   bool get closed => stateKind == 'finished' || stateKind == 'aborted';
 }
@@ -144,7 +178,68 @@ class Api {
       sum: data['sum'] as num?,
       crewLat: crew is Map<String, dynamic> ? (crew['lat'] as num?)?.toDouble() : null,
       crewLon: crew is Map<String, dynamic> ? (crew['lon'] as num?)?.toDouble() : null,
+      etaMin: (data['eta_min'] as num?)?.toInt(),
+      driverName: (data['driver_name'] as String?) ?? '',
+      driverPhone: (data['driver_phone'] as String?) ?? '',
+      from: (data['from'] as String?) ?? '',
+      to: (data['to'] as String?) ?? '',
     );
+  }
+
+  static Future<int?> activeOrder() async {
+    final data = await _send('GET', '/api/orders/active');
+    return (data['order_id'] as num?)?.toInt();
+  }
+
+  static Future<void> review(int orderId, int rating, String text) async {
+    await _send('POST', '/api/orders/$orderId/review',
+        body: {'rating': rating, 'text': text});
+  }
+
+  static Future<List<AddressItem>> addresses(String query) async {
+    final data =
+        await _send('GET', '/api/addresses?q=${Uri.encodeQueryComponent(query)}');
+    final list = (data['items'] as List<dynamic>? ?? <dynamic>[]);
+    return list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return AddressItem(m['title'] as String, (m['sub'] as String?) ?? '',
+          (m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
+    }).toList();
+  }
+
+  static Future<String> reverse(double lat, double lon) async {
+    final data = await _send('GET', '/api/reverse?lat=$lat&lon=$lon');
+    return (data['title'] as String?) ?? '';
+  }
+
+  static Future<List<GeoPoint>> cars(double lat, double lon) async {
+    final data = await _send('GET', '/api/cars?lat=$lat&lon=$lon');
+    final list = (data['cars'] as List<dynamic>? ?? <dynamic>[]);
+    return list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return GeoPoint((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
+    }).toList();
+  }
+
+  static Future<Me> me() async {
+    final data = await _send('GET', '/api/me');
+    return Me((data['name'] as String?) ?? '', (data['bonus'] as num?) ?? 0);
+  }
+
+  static Future<List<HistoryItem>> history() async {
+    final data = await _send('GET', '/api/history');
+    final list = (data['items'] as List<dynamic>? ?? <dynamic>[]);
+    return list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return HistoryItem(
+        (m['order_id'] as num).toInt(),
+        DateTime.tryParse((m['time'] as String?) ?? ''),
+        (m['from'] as String?) ?? '',
+        (m['to'] as String?) ?? '',
+        (m['sum'] as num?) ?? 0,
+        (m['finished'] as bool?) ?? false,
+      );
+    }).toList();
   }
 
   static Future<void> cancelOrder(int orderId) async {

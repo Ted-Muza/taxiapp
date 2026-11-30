@@ -48,6 +48,13 @@ class Settings:
         normalize_phone(p) for p in os.getenv("ALLOWED_PHONES", "").split(",") if p.strip()
     }
 
+    # Что показывать клиенту про водителя
+    show_driver_name: bool = os.getenv("SHOW_DRIVER_NAME", "true").lower() == "true"
+    show_driver_phone: bool = os.getenv("SHOW_DRIVER_PHONE", "false").lower() == "true"
+
+    # Посредник стоит за туннелем или обратным прокси (адрес клиента берём из заголовка)
+    trust_proxy: bool = os.getenv("TRUST_PROXY", "false").lower() == "true"
+
     # Токены приложения
     jwt_secret: str = os.getenv("JWT_SECRET", "")
     token_days: int = int(os.getenv("TOKEN_DAYS", "30"))

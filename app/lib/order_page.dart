@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app_state.dart';
@@ -30,6 +31,10 @@ class _OrderPageState extends State<OrderPage> {
   bool _busy = false;
   bool _movedToCar = false;
 
+  int _rating = 0;
+  bool _reviewSent = false;
+  final TextEditingController _reviewText = TextEditingController();
+
   LatLng get _pickup {
     final lat = AppState.instance.orderLat;
     final lon = AppState.instance.orderLon;
@@ -46,6 +51,7 @@ class _OrderPageState extends State<OrderPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _reviewText.dispose();
     super.dispose();
   }
 
@@ -111,6 +117,28 @@ class _OrderPageState extends State<OrderPage> {
       setState(() => _error = e is ApiException ? e.message : t('err_network'));
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _sendReview() async {
+    if (_rating == 0) return;
+    setState(() => _busy = true);
+    try {
+      await Api.review(widget.orderId, _rating, _reviewText.text.trim());
+      if (mounted) setState(() => _reviewSent = true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is ApiException ? e.message : t('err_network'));
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _callDriver(String phone) async {
+    if (phone.isEmpty) {
+      await callDispatcher();
+    } else {
+      await launchUrl(Uri(scheme: 'tel', path: phone));
+    }
   }
 
   Future<void> _newOrder() async {
@@ -213,7 +241,10 @@ class _OrderPageState extends State<OrderPage> {
                             borderRadius: BorderRadius.circular(22),
                             boxShadow: softShadow,
                           ),
-                          child: Text('${t('order_n')}${widget.orderId}',
+                          child: Text(
+                              status.etaMin != null
+                                  ? t('eta').replaceAll('{n}', '${status.etaMin}')
+                                  : '${t('order_n')}${widget.orderId}',
                               style: man(15,
                                   weight: FontWeight.w700, color: Colors.white)),
                         ),
@@ -245,8 +276,10 @@ class _OrderPageState extends State<OrderPage> {
   }
 
   List<Widget> _routeAndPrice(OrderStatus? status) {
-    final from = AppState.instance.orderFrom;
-    final to = AppState.instance.orderTo;
+    final localFrom = AppState.instance.orderFrom;
+    final localTo = AppState.instance.orderTo;
+    final from = localFrom.isNotEmpty ? localFrom : (status?.from ?? '');
+    final to = localTo.isNotEmpty ? localTo : (status?.to ?? '');
     return [
       if (from.isNotEmpty && to.isNotEmpty) ...[
         RouteRows(from: from, to: to),
@@ -271,6 +304,58 @@ class _OrderPageState extends State<OrderPage> {
         Text(_stateText(status.stateKind), style: unb(18)),
         const SizedBox(height: 16),
         ..._routeAndPrice(status),
+        if (status.stateKind == 'finished') ...[
+          const SizedBox(height: 16),
+          if (_reviewSent)
+            Text(t('thanks'), style: man(15, weight: FontWeight.w700, color: Brand.rind))
+          else ...[
+            Text(t('rate_trip'), style: man(15, weight: FontWeight.w700)),
+            Row(
+              children: [
+                for (var i = 1; i <= 5; i++)
+                  IconButton(
+                    tooltip: '$i',
+                    iconSize: 34,
+                    onPressed: () => setState(() => _rating = i),
+                    icon: Icon(i <= _rating ? Icons.star : Icons.star_border,
+                        color: i <= _rating ? const Color(0xFFF2A20C) : Brand.grey),
+                  ),
+              ],
+            ),
+            if (_rating > 0) ...[
+              TextField(
+                controller: _reviewText,
+                maxLength: 500,
+                style: man(15),
+                decoration: InputDecoration(
+                  hintText: t('review_hint'),
+                  counterText: '',
+                  filled: true,
+                  fillColor: Brand.light,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _sendReview,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Brand.rind,
+                    side: const BorderSide(color: Brand.rind),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: Text(t('send'), style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                ),
+              ),
+            ],
+          ],
+        ],
+        _errorText(),
         const SizedBox(height: 16),
         PrimaryButton(text: t('new_order'), onPressed: _newOrder),
       ];
@@ -351,15 +436,23 @@ class _OrderPageState extends State<OrderPage> {
               height: 48,
               decoration: const BoxDecoration(
                   color: Brand.successBg, shape: BoxShape.circle),
-              child: const Icon(Icons.headset_mic_outlined, color: Brand.rind),
+              child: Icon(
+                  s.driverName.isEmpty ? Icons.headset_mic_outlined : Icons.person_outline,
+                  color: Brand.rind),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(t('operator'), style: man(16, weight: FontWeight.w700)),
-                  Text(dispatcherPhone,
+                  Text(s.driverName.isEmpty ? t('operator') : s.driverName,
+                      style: man(16, weight: FontWeight.w700)),
+                  Text(
+                      s.driverName.isEmpty
+                          ? dispatcherPhone
+                          : (s.driverPhone.isEmpty
+                              ? '${t('driver')} · ${t('operator')}: $dispatcherPhone'
+                              : t('driver')),
                       style: man(13, weight: FontWeight.w600, color: Brand.grey)),
                 ],
               ),
@@ -371,8 +464,8 @@ class _OrderPageState extends State<OrderPage> {
                   const BoxDecoration(color: Brand.rind, shape: BoxShape.circle),
               child: IconButton(
                 icon: const Icon(Icons.phone, color: Colors.white),
-                tooltip: t('operator'),
-                onPressed: callDispatcher,
+                tooltip: s.driverPhone.isEmpty ? t('operator') : t('driver'),
+                onPressed: () => _callDriver(s.driverPhone),
               ),
             ),
           ],
