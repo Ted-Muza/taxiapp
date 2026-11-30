@@ -7,9 +7,9 @@ import 'package:latlong2/latlong.dart';
 
 import 'api.dart';
 import 'app_state.dart';
-import 'history_page.dart';
 import 'login_page.dart';
 import 'order_page.dart';
+import 'profile_page.dart';
 import 'search_page.dart';
 import 'strings.dart';
 import 'theme.dart';
@@ -194,34 +194,9 @@ class _HomePageState extends State<HomePage> {
   Future<void> _confirmDst() => _setDestination(_centerPoint());
 
   Future<void> _openMenu() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.history, color: Brand.rind),
-              title: Text(t('history'), style: man(16, weight: FontWeight.w600)),
-              onTap: () => Navigator.of(ctx).pop('history'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout, color: Brand.danger),
-              title: Text(t('logout'), style: man(16, weight: FontWeight.w600)),
-              onTap: () => Navigator.of(ctx).pop('logout'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) return;
-    if (action == 'history') {
-      await Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => const HistoryPage()));
-    } else if (action == 'logout') {
-      await _logout();
-    }
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const ProfilePage()));
+    if (mounted) setState(() {}); // язык могли сменить в настройках
   }
 
   TariffQuote? get _selected {
@@ -447,7 +422,7 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(width: 8),
                           ],
                           MapButton(
-                            icon: Icons.menu,
+                            icon: Icons.person_outline,
                             tooltip: t('menu'),
                             onPressed: _openMenu,
                           ),

@@ -281,13 +281,26 @@ async def me(request: Request, phone: str = Depends(current_phone),
             client_id = found.get("id")
             if client_id and "client" in str(found.get("phone_type", "")).lower():
                 info = await client.client_info(int(client_id))
-                result["name"] = str(info.get("name") or "").strip() or result["name"]
+                result["name"] = result["name"] or str(info.get("name") or "").strip()
                 result["bonus"] = info.get("bonus_balance") or 0
         except TMError:
             pass  # клиента с таким номером в базе ещё нет
         return result
 
     return await cached(request, f"me:{phone}", 60, load)
+
+
+class NameIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+
+
+@app.post("/api/me/name")
+async def set_name(body: NameIn, request: Request, phone: str = Depends(current_phone)):
+    """Клиент меняет имя в профиле. Оно уходит оператору в следующих заказах."""
+    name = clean_name(body.name)
+    save_client(phone, name)
+    request.app.state.cache.pop(f"me:{phone}", None)
+    return {"name": name}
 
 
 # ---------- адреса ----------

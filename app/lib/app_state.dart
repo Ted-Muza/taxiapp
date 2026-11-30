@@ -72,6 +72,16 @@ class AppState {
     await _prefs.remove('activeOrderId');
   }
 
+  Future<void> setName(String value) async {
+    name = value;
+    await _prefs.setString('name', value);
+  }
+
+  Future<void> removeRecent(String title) async {
+    recents.removeWhere((r) => r['title'] == title);
+    await _prefs.setString('recents', jsonEncode(recents));
+  }
+
   Future<void> setLang(String value) async {
     lang = value;
     await _prefs.setString('lang', value);

@@ -237,6 +237,11 @@ class Api {
     return Me((data['name'] as String?) ?? '', (data['bonus'] as num?) ?? 0);
   }
 
+  static Future<String> setName(String name) async {
+    final data = await _send('POST', '/api/me/name', body: {'name': name});
+    return (data['name'] as String?) ?? name;
+  }
+
   static Future<List<HistoryItem>> history() async {
     final data = await _send('GET', '/api/history');
     final list = (data['items'] as List<dynamic>? ?? <dynamic>[]);

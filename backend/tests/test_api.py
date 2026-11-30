@@ -305,7 +305,7 @@ def test_history_profile_and_review(client):
                         "to": "Bozor", "sum": 6800, "finished": True}
     assert items[0]["finished"] is False
     me = client.get("/api/me", headers=headers).json()
-    assert me == {"phone": "998998998525", "name": "muzaffar aka", "bonus": 5433.3}
+    assert me == {"phone": "998998998525", "name": "Ali", "bonus": 5433.3}
     r = client.post("/api/orders/100/review", json={"rating": 5, "text": "Rahmat"}, headers=headers)
     assert r.json() == {"ok": True}
     assert calls[-1] == ("save_client_feed_back", {"phone": "998998998525", "rating": 5,
@@ -331,6 +331,8 @@ def test_name_is_cleaned_and_kept(client):
     r = client.post("/api/login/verify", json={"phone": "998998998525", "name": "  Muza   aka ",
                                                "code": "test-parol-1"})
     assert r.json()["name"] == "Muza aka"
-    # имя из карточки клиента в Такси-Мастере важнее введённого
-    me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['token']}"}).json()
-    assert me["name"] == "muzaffar aka"
+    head = {"Authorization": f"Bearer {r.json()['token']}"}
+    assert client.get("/api/me", headers=head).json()["name"] == "Muza aka"
+    assert client.post("/api/me/name", json={"name": " Muzaffar "}, headers=head).json() == {
+        "name": "Muzaffar"}
+    assert client.get("/api/me", headers=head).json()["name"] == "Muzaffar"
