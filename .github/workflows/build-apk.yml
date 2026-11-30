@@ -56,7 +56,7 @@ jobs:
       - name: Build APK
         run: |
           set +e
-          flutter build apk --release --dart-define=API_URL=${{ vars.API_URL }} > build.txt 2>&1
+          flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://taxi.tarvuzgo.uz' }} > build.txt 2>&1
           status=$?
           tail -n 80 build.txt
           if [ $status -ne 0 ]; then grep -E "Error|error:|FAILURE|What went wrong" -A2 build.txt | head -n 12 | while read -r line; do echo "::error::$line"; done; fi

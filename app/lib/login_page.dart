@@ -25,9 +25,10 @@ class _LoginPageState extends State<LoginPage> {
   bool _busy = false;
   String? _error;
 
-  /// Поле адреса сервера показываем только в тестовой сборке,
-  /// где адрес не вписан при сборке.
-  bool get _askServer => defaultServerUrl.isEmpty;
+  /// Поле адреса сервера показываем, если адрес не вписан при сборке,
+  /// или после пяти нажатий на знак (служебный вход для проверки).
+  int _logoTaps = 0;
+  bool get _askServer => defaultServerUrl.isEmpty || _logoTaps >= 5;
 
   @override
   void initState() {
@@ -35,7 +36,9 @@ class _LoginPageState extends State<LoginPage> {
     final saved = AppState.instance.phone;
     _phone = TextEditingController(
         text: saved.startsWith('998') ? saved.substring(3) : saved);
-    _server = TextEditingController(text: AppState.instance.serverUrl);
+    final savedUrl = AppState.instance.serverUrl;
+    _server = TextEditingController(
+        text: savedUrl.isNotEmpty ? savedUrl : defaultServerUrl);
   }
 
   @override
@@ -47,7 +50,8 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _login() async {
     final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
-    final server = _askServer ? _server.text.trim() : defaultServerUrl;
+    final typed = _server.text.trim();
+    final server = (_askServer && typed.isNotEmpty) ? typed : defaultServerUrl;
     if (digits.isEmpty || server.isEmpty) {
       setState(() => _error = t('fill_all'));
       return;
@@ -118,7 +122,10 @@ class _LoginPageState extends State<LoginPage> {
                   children: [
                     Row(
                       children: [
-                        const LogoBadge(size: 44),
+                        GestureDetector(
+                          onTap: () => setState(() => _logoTaps++),
+                          child: const LogoBadge(size: 44),
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Text(t('brand'), style: unb(18, color: Colors.white)),
