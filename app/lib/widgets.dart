@@ -28,6 +28,11 @@ Future<PmTilesVectorTileProvider> _loadMap() {
   });
 }
 
+/// У обоих стилей внутреннее имя `default`, и библиотека путала их в кеше
+/// (тёмная тема не включалась). Даём каждому своё имя.
+final _lightTheme = ProtomapsThemes.lightV4().copyWith(id: 'tarvuz-light');
+final _darkTheme = ProtomapsThemes.darkV4().copyWith(id: 'tarvuz-dark');
+
 /// Основа карты для FlutterMap: светлая или тёмная, как выбрана тема приложения.
 class BaseMap extends StatelessWidget {
   const BaseMap({super.key});
@@ -40,7 +45,7 @@ class BaseMap extends StatelessWidget {
         final provider = snap.data;
         if (provider != null) {
           return VectorTileLayer(
-            theme: Brand.dark ? ProtomapsThemes.darkV4() : ProtomapsThemes.lightV4(),
+            theme: Brand.dark ? _darkTheme : _lightTheme,
             tileProviders: TileProviders(<String, VectorTileProvider>{'protomaps': provider}),
           );
         }
