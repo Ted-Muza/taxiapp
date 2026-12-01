@@ -1,41 +1,41 @@
 @echo off
-chcp 65001 > nul
-rem Делает файл карты Узбекистана для приложения: uzbekistan.pmtiles (рядом с этим файлом).
-rem Запускать двойным щелчком. Нужен интернет. Занимает несколько минут.
+rem Makes the map file for the app: uzbekistan.pmtiles (next to this file).
+rem Double click to run. Internet is needed. Takes a few minutes.
 cd /d "%~dp0"
 
 echo.
-echo 1) Откройте в браузере https://maps.protomaps.com/builds
-echo 2) Скопируйте адрес САМОЙ СВЕЖЕЙ сборки (заканчивается на .pmtiles),
-echo    например https://build.protomaps.com/20261130.pmtiles
+echo 1) Open https://maps.protomaps.com/builds in the browser
+echo 2) Copy the address of the NEWEST build (it ends with .pmtiles),
+echo    for example https://build.protomaps.com/20261130.pmtiles
 echo.
-set /p SRC=Вставьте адрес сюда и нажмите Enter: 
+set /p SRC=Paste the address here and press Enter: 
 if "%SRC%"=="" (
-  echo Адрес не введён.
+  echo No address entered.
   pause
   exit /b 1
 )
 
 if not exist pmtiles.exe (
-  echo Скачиваю программу pmtiles...
+  echo Downloading the pmtiles program...
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $r=Invoke-RestMethod https://api.github.com/repos/protomaps/go-pmtiles/releases/latest; $a=$r.assets | Where-Object { $_.name -match '(?i)windows.*(x86_64|amd64).*\.zip$' } | Select-Object -First 1; Invoke-WebRequest $a.browser_download_url -OutFile pm.zip; Expand-Archive pm.zip -DestinationPath . -Force; Remove-Item pm.zip"
-  if not exist pmtiles.exe (
-    echo Не удалось скачать pmtiles. Скачайте вручную со страницы
-    echo https://github.com/protomaps/go-pmtiles/releases  (Windows x86_64^) и положите pmtiles.exe рядом с этим файлом.
-    pause
-    exit /b 1
-  )
+)
+if not exist pmtiles.exe (
+  echo Could not download pmtiles. Download it by hand from
+  echo https://github.com/protomaps/go-pmtiles/releases  - Windows x86_64 -
+  echo and put pmtiles.exe next to this file.
+  pause
+  exit /b 1
 )
 
-echo Вырезаю Узбекистан (до 14 уровня масштаба^)...
+echo Cutting out Uzbekistan up to zoom 14. Please wait...
 pmtiles.exe extract "%SRC%" uzbekistan.pmtiles --bbox=55.9,37.1,73.2,45.6 --maxzoom=14
 if errorlevel 1 (
-  echo Не получилось. Проверьте адрес сборки и интернет, затем запустите файл ещё раз.
+  echo Failed. Check the build address and the internet, then run this file again.
   pause
   exit /b 1
 )
 
 echo.
-echo Готово: uzbekistan.pmtiles лежит рядом с этим файлом.
-echo Перезапускать бэкенд не нужно.
+echo Done: uzbekistan.pmtiles is next to this file.
+echo No need to restart the backend.
 pause
