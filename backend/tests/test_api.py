@@ -380,3 +380,12 @@ def test_map_file_is_served_in_pieces_without_login(client):
     assert r.status_code == 206 and r.content == b"2345"
     for _ in range(200):  # карта не упирается в общий предел запросов
         assert client.get("/maps/t.pmtiles", headers={"Range": "bytes=0-1"}).status_code == 206
+
+
+def test_saved_address_has_own_name(client):
+    head = auth(client)
+    items = client.post("/api/me/addresses", headers=head, json={
+        "kind": "fav", "title": "Bo'ka, Navoiy 5", "name": "  Onamning   uyi ", "lat": 41, "lon": 69,
+    }).json()["items"]
+    mine = [i for i in items if i["title"] == "Bo'ka, Navoiy 5"]
+    assert mine and mine[0]["name"] == "Onamning uyi"

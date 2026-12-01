@@ -104,7 +104,8 @@ class _SearchPageState extends State<SearchPage> {
       final icon = a.kind == 'home'
           ? Icons.home_outlined
           : (a.kind == 'work' ? Icons.work_outline : Icons.favorite_border);
-      final label = a.kind == 'fav' ? '' : t(a.kind);
+      final kind = a.kind == 'fav' ? '' : t(a.kind);
+      final label = [kind, a.name].where((x) => x.isNotEmpty).join(' · ');
       return _Entry(AddressItem(a.title, label, a.lat, a.lon), icon);
     }).toList();
   }

@@ -145,6 +145,11 @@ const Map<String, Map<String, String>> _texts = {
   'no_cards': {'uz': "Kartalar yo'q", 'ru': 'Карт пока нет'},
   'load_error': {'uz': "Yuklab bo'lmadi", 'ru': 'Не удалось загрузить'},
   'retry': {'uz': 'Qayta urinish', 'ru': 'Повторить'},
+  'ready': {'uz': 'Tayyor', 'ru': 'Готово'},
+  'search_addr': {'uz': 'Manzilni qidirish', 'ru': 'Найти адрес поиском'},
+  'addr_name': {'uz': 'Manzil nomi', 'ru': 'Название адреса'},
+  'addr_name_hint': {'uz': 'Masalan: Onamning uyi', 'ru': 'Например: Дом мамы'},
+  'addr_name_need': {'uz': 'Nomini yozing', 'ru': 'Напишите название'},
   'err_network': {
     'uz': "Server bilan aloqa yo'q",
     'ru': 'Нет связи с сервером',

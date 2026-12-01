@@ -5,13 +5,14 @@ import 'api.dart';
 import 'app_state.dart';
 import 'history_page.dart';
 import 'login_page.dart';
+import 'map_pick_page.dart';
 import 'more_pages.dart';
 import 'search_page.dart';
 import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '0.8.1';
+const String appVersion = '0.9.0';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {
@@ -220,7 +221,7 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               const LogoBadge(size: 64),
               const SizedBox(height: 14),
-              Text(t('brand'), style: unb(20)),
+              BrandWordmark(size: 20, onDark: Brand.dark),
               const SizedBox(height: 6),
               Text('${t('version')} $appVersion', style: man(14, color: Brand.grey)),
               const SizedBox(height: 14),
@@ -387,27 +388,108 @@ class _AddressesPageState extends State<AddressesPage> {
         SnackBar(content: Text(e is ApiException ? e.message : t('err_network'))));
   }
 
+  /// Добавление адреса: сначала где (поиск или карта), потом своё название.
   Future<void> _pick(String kind) async {
-    final result = await Navigator.of(context).push<SearchResult>(
-      MaterialPageRoute<SearchResult>(
-        builder: (_) => SearchPage(
-          pickupTitle: '',
-          title: t(kind == 'home' ? 'home' : (kind == 'work' ? 'work' : 'favorites')),
-          showPickup: false,
-          allowMap: false,
-          useSaved: false,
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Brand.card,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.map_outlined, color: Brand.green),
+              title: Text(t('pick_on_map'), style: man(15, weight: FontWeight.w700)),
+              onTap: () => Navigator.of(ctx).pop('map'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.search, color: Brand.green),
+              title: Text(t('search_addr'), style: man(15, weight: FontWeight.w700)),
+              onTap: () => Navigator.of(ctx).pop('search'),
+            ),
+          ],
         ),
       ),
     );
-    final item = result?.address;
+    if (how == null || !mounted) return;
+    final heading = t(kind == 'home' ? 'home' : (kind == 'work' ? 'work' : 'favorites'));
+    AddressItem? item;
+    if (how == 'map') {
+      item = await Navigator.of(context).push<AddressItem>(
+        MaterialPageRoute<AddressItem>(builder: (_) => MapPickPage(title: heading)),
+      );
+    } else {
+      final result = await Navigator.of(context).push<SearchResult>(
+        MaterialPageRoute<SearchResult>(
+          builder: (_) => SearchPage(
+            pickupTitle: '',
+            title: heading,
+            showPickup: false,
+            allowMap: false,
+            useSaved: false,
+          ),
+        ),
+      );
+      item = result?.address;
+    }
     if (item == null || !mounted) return;
+    final name = await _askName(item.title, required: kind == 'fav');
+    if (name == null || !mounted) return;
     try {
-      final list = await Api.saveAddress(kind, item.title, item.lat, item.lon);
+      final list = await Api.saveAddress(kind, item.title, item.lat, item.lon, name: name);
       AppState.instance.saved = list;
       if (mounted) setState(() => _saved = list);
     } catch (e) {
       if (mounted) _toast(e);
     }
+  }
+
+  /// Спрашивает название. null — клиент передумал.
+  Future<String?> _askName(String address, {required bool required}) {
+    final controller = TextEditingController();
+    String? error;
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(t('addr_name'), style: unb(16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(address, style: man(13, color: Brand.grey)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLength: 60,
+                decoration: InputDecoration(
+                  hintText: t('addr_name_hint'),
+                  errorText: error,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(t('back')),
+            ),
+            FilledButton(
+              onPressed: () {
+                final text = controller.text.trim();
+                if (required && text.isEmpty) {
+                  setLocal(() => error = t('addr_name_need'));
+                  return;
+                }
+                Navigator.of(ctx).pop(text);
+              },
+              child: Text(t('save')),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _remove(int id) async {
@@ -425,7 +507,7 @@ class _AddressesPageState extends State<AddressesPage> {
     return MenuRow(
       icon: icon,
       title: t(kind),
-      sub: a == null ? t(addKey) : a.title,
+      sub: a == null ? t(addKey) : (a.name.isEmpty ? a.title : '${a.name} · ${a.title}'),
       onTap: () => _pick(kind),
       trailing: a == null
           ? null
@@ -459,7 +541,8 @@ class _AddressesPageState extends State<AddressesPage> {
             for (final a in favs)
               MenuRow(
                 icon: Icons.favorite_border,
-                title: a.title,
+                title: a.name.isEmpty ? a.title : a.name,
+                sub: a.name.isEmpty ? null : a.title,
                 trailing: IconButton(
                   tooltip: t('delete'),
                   icon: Icon(Icons.close, color: Brand.grey),

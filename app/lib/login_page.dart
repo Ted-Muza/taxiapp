@@ -179,7 +179,17 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: Text(t('brand'), style: unb(18, color: Colors.white)),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const BrandWordmark(size: 16),
+                            ),
+                          ),
                         ),
                         OutlinedButton(
                           onPressed: _switchLang,

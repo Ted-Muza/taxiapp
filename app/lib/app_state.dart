@@ -11,8 +11,11 @@ const String defaultServerUrl = String.fromEnvironment('API_URL', defaultValue: 
 
 /// Адрес, сохранённый клиентом на сервере: дом, работа или избранное.
 class SavedAddress {
-  SavedAddress(this.id, this.kind, this.title, this.lat, this.lon);
+  SavedAddress(this.id, this.kind, this.title, this.lat, this.lon, [this.name = '']);
   final int id;
+
+  /// Своё название, которое дал клиент («Onamning uyi»). Может быть пустым.
+  final String name;
   final String kind; // home | work | fav
   final String title;
   final double lat;
@@ -36,7 +39,7 @@ class AppState {
   String lang = 'uz';
 
   /// Тема: system | light | dark.
-  String themeMode = 'system';
+  String themeMode = 'light';
 
   /// Любимые адреса с сервера (обновляются при открытии экранов).
   List<SavedAddress> saved = <SavedAddress>[];
@@ -58,7 +61,7 @@ class AppState {
     token = _prefs.getString('token') ?? '';
     phone = _prefs.getString('phone') ?? '';
     lang = _prefs.getString('lang') ?? 'uz';
-    themeMode = _prefs.getString('themeMode') ?? 'system';
+    themeMode = _prefs.getString('themeMode') ?? 'light';
     applyTheme();
     activeOrderId = _prefs.getInt('activeOrderId');
     orderFrom = _prefs.getString('orderFrom') ?? '';

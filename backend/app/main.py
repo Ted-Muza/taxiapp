@@ -44,6 +44,9 @@ def db() -> sqlite3.Connection:
         "id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, kind TEXT NOT NULL, "
         "title TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, created_at INTEGER NOT NULL)"
     )
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(saved_addresses)")}
+    if "name" not in cols:  # своё название адреса («Onamning uyi»), появилось позже
+        conn.execute("ALTER TABLE saved_addresses ADD COLUMN name TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -328,6 +331,7 @@ MAX_FAVORITES = 20
 class SavedAddressIn(BaseModel):
     kind: str = Field(pattern="^(home|work|fav)$")
     title: str = Field(min_length=1, max_length=120)
+    name: str = Field(default="", max_length=60)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
@@ -335,9 +339,10 @@ class SavedAddressIn(BaseModel):
 def saved_list(phone: str) -> list[dict[str, Any]]:
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, kind, title, lat, lon FROM saved_addresses WHERE phone = ? ORDER BY id",
-            (phone,)).fetchall()
-    return [{"id": r[0], "kind": r[1], "title": r[2], "lat": r[3], "lon": r[4]} for r in rows]
+            "SELECT id, kind, title, lat, lon, name FROM saved_addresses WHERE phone = ? "
+            "ORDER BY id", (phone,)).fetchall()
+    return [{"id": r[0], "kind": r[1], "title": r[2], "lat": r[3], "lon": r[4], "name": r[5]}
+            for r in rows]
 
 
 @app.get("/api/me/addresses")
@@ -349,6 +354,7 @@ async def my_addresses(phone: str = Depends(current_phone)):
 async def add_address(body: SavedAddressIn, phone: str = Depends(current_phone)):
     """Дом и работа бывают по одному (новый заменяет старый), избранных до 20."""
     title = " ".join(body.title.split())
+    name = " ".join(body.name.split())
     if not title:
         raise HTTPException(422, "Пустое название адреса")
     with db() as conn:
@@ -364,9 +370,9 @@ async def add_address(body: SavedAddressIn, phone: str = Depends(current_phone))
             conn.execute("DELETE FROM saved_addresses WHERE phone = ? AND kind = 'fav' "
                          "AND title = ?", (phone, title))
         conn.execute(
-            "INSERT INTO saved_addresses (phone, kind, title, lat, lon, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (phone, body.kind, title, body.lat, body.lon, int(time.time())))
+            "INSERT INTO saved_addresses (phone, kind, title, lat, lon, created_at, name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (phone, body.kind, title, body.lat, body.lon, int(time.time()), name))
     return {"items": saved_list(phone)}
 
 

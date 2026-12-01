@@ -289,6 +289,7 @@ class Api {
         (m['title'] as String?) ?? '',
         (m['lat'] as num).toDouble(),
         (m['lon'] as num).toDouble(),
+        (m['name'] as String?) ?? '',
       );
     }).toList();
     const order = <String, int>{'home': 0, 'work': 1, 'fav': 2};
@@ -300,9 +301,9 @@ class Api {
       _savedFrom(await _send('GET', '/api/me/addresses'));
 
   static Future<List<SavedAddress>> saveAddress(
-      String kind, String title, double lat, double lon) async {
+      String kind, String title, double lat, double lon, {String name = ''}) async {
     final data = await _send('POST', '/api/me/addresses',
-        body: {'kind': kind, 'title': title, 'lat': lat, 'lon': lon});
+        body: {'kind': kind, 'title': title, 'name': name, 'lat': lat, 'lon': lon});
     return _savedFrom(data);
   }
 

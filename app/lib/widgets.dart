@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -45,6 +47,7 @@ class BaseMap extends StatelessWidget {
         final provider = snap.data;
         if (provider != null) {
           return VectorTileLayer(
+            key: ValueKey<bool>(Brand.dark),
             theme: Brand.dark ? _darkTheme : _lightTheme,
             tileProviders: TileProviders(<String, VectorTileProvider>{'protomaps': provider}),
           );
@@ -318,6 +321,168 @@ class MapButton extends StatelessWidget {
         tooltip: tooltip,
         onPressed: onPressed,
       ),
+    );
+  }
+}
+
+
+/// Надпись «Tarvuz Taxi» как в брендбуке: Tarvuz зелёным, Taxi красным.
+/// [onDark] — для тёмного фона: зелёный берём светлее, чтобы читался.
+class BrandWordmark extends StatelessWidget {
+  const BrandWordmark({super.key, this.size = 16, this.onDark = false});
+  final double size;
+  final bool onDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final green = onDark ? Brand.green : Brand.rind;
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: 'Tarvuz ', style: unb(size, weight: FontWeight.w800, color: green)),
+        TextSpan(text: 'Taxi', style: unb(size, weight: FontWeight.w800, color: Brand.flesh)),
+      ]),
+      maxLines: 1,
+    );
+  }
+}
+
+/// Направление движения в градусах (0 — на север, по часовой) от точки [a] к [b].
+double bearingDeg(LatLng a, LatLng b) {
+  final lat1 = a.latitude * math.pi / 180;
+  final lat2 = b.latitude * math.pi / 180;
+  final dLon = (b.longitude - a.longitude) * math.pi / 180;
+  final y = math.sin(dLon) * math.cos(lat2);
+  final x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dLon);
+  return (math.atan2(y, x) * 180 / math.pi + 360) % 360;
+}
+
+/// Расстояние в метрах (для коротких отрезков достаточно точно).
+double metersBetween(LatLng a, LatLng b) =>
+    const Distance().as(LengthUnit.Meter, a, b);
+
+/// Машина на карте, вид сверху, носом по направлению [heading] (градусы).
+class CarIcon extends StatelessWidget {
+  const CarIcon({super.key, this.heading = 0, this.size = 44, this.color});
+  final double heading;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.rotate(
+      angle: heading * math.pi / 180,
+      child: CustomPaint(
+        size: Size(size * 0.5, size),
+        painter: _CarPainter(color ?? const Color(0xFFFFFFFF)),
+      ),
+    );
+  }
+}
+
+class _CarPainter extends CustomPainter {
+  _CarPainter(this.body);
+  final Color body;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final r = Radius.circular(w * 0.38);
+    final car = RRect.fromRectAndCorners(Rect.fromLTWH(0, 0, w, h),
+        topLeft: r, topRight: r, bottomLeft: Radius.circular(w * 0.28),
+        bottomRight: Radius.circular(w * 0.28));
+    // тень
+    canvas.drawRRect(car.shift(Offset(0, h * 0.04)),
+        Paint()..color = const Color(0x55000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    // кузов
+    canvas.drawRRect(car, Paint()..color = body);
+    canvas.drawRRect(car, Paint()
+      ..color = const Color(0x33000000)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
+    final glass = Paint()..color = const Color(0xFF2B3A44);
+    // лобовое стекло
+    final front = Path()
+      ..moveTo(w * 0.14, h * 0.30)
+      ..quadraticBezierTo(w * 0.5, h * 0.22, w * 0.86, h * 0.30)
+      ..lineTo(w * 0.78, h * 0.42)
+      ..quadraticBezierTo(w * 0.5, h * 0.38, w * 0.22, h * 0.42)
+      ..close();
+    canvas.drawPath(front, glass);
+    // крыша
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.2, h * 0.44, w * 0.6, h * 0.26),
+            Radius.circular(w * 0.12)),
+        Paint()..color = Color.lerp(body, const Color(0xFF000000), 0.06)!);
+    // заднее стекло
+    final rear = Path()
+      ..moveTo(w * 0.22, h * 0.73)
+      ..quadraticBezierTo(w * 0.5, h * 0.71, w * 0.78, h * 0.73)
+      ..lineTo(w * 0.84, h * 0.84)
+      ..quadraticBezierTo(w * 0.5, h * 0.88, w * 0.16, h * 0.84)
+      ..close();
+    canvas.drawPath(rear, glass);
+    // фары и шашка такси
+    final light = Paint()..color = const Color(0xFFFFE9A8);
+    canvas.drawOval(Rect.fromLTWH(w * 0.1, h * 0.02, w * 0.22, h * 0.06), light);
+    canvas.drawOval(Rect.fromLTWH(w * 0.68, h * 0.02, w * 0.22, h * 0.06), light);
+    final stop = Paint()..color = const Color(0xFFE8194B);
+    canvas.drawRect(Rect.fromLTWH(w * 0.1, h * 0.95, w * 0.2, h * 0.03), stop);
+    canvas.drawRect(Rect.fromLTWH(w * 0.7, h * 0.95, w * 0.2, h * 0.03), stop);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.34, h * 0.53, w * 0.32, h * 0.08),
+            Radius.circular(w * 0.04)),
+        Paint()..color = const Color(0xFF1FA94C));
+  }
+
+  @override
+  bool shouldRepaint(_CarPainter old) => old.body != body;
+}
+
+/// Зелёные круги, которые расходятся от точки подачи, пока ищем машину.
+class PulseRings extends StatefulWidget {
+  const PulseRings({super.key, this.size = 220});
+  final double size;
+
+  @override
+  State<PulseRings> createState() => _PulseRingsState();
+}
+
+class _PulseRingsState extends State<PulseRings> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final rings = <Widget>[];
+        for (var i = 0; i < 3; i++) {
+          final v = (_c.value + i / 3) % 1.0;
+          final d = widget.size * (0.15 + 0.85 * v);
+          rings.add(Container(
+            width: d,
+            height: d,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Brand.green.withAlpha((90 * (1 - v)).round()),
+              border: Border.all(color: Brand.green.withAlpha((200 * (1 - v)).round()), width: 2),
+            ),
+          ));
+        }
+        return SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: Stack(alignment: Alignment.center, children: rings),
+        );
+      },
     );
   }
 }

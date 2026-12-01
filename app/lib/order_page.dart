@@ -23,13 +23,52 @@ class OrderPage extends StatefulWidget {
   State<OrderPage> createState() => _OrderPageState();
 }
 
-class _OrderPageState extends State<OrderPage> {
+class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMixin {
   final MapController _map = MapController();
   Timer? _timer;
   OrderStatus? _status;
   String? _error;
   bool _busy = false;
   bool _movedToCar = false;
+
+  // Машина плавно едет от прошлой точки к новой, пока ждём следующую.
+  static const Duration _poll = Duration(seconds: 4);
+  late final AnimationController _carAnim =
+      AnimationController(vsync: this, duration: _poll);
+  LatLng? _carFrom;
+  LatLng? _carTo;
+  double _heading = 0;
+
+  LatLng? get _carNow {
+    final from = _carFrom;
+    final to = _carTo;
+    if (from == null || to == null) return to;
+    final v = Curves.linear.transform(_carAnim.value);
+    return LatLng(from.latitude + (to.latitude - from.latitude) * v,
+        from.longitude + (to.longitude - from.longitude) * v);
+  }
+
+  void _moveCar(LatLng next) {
+    final now = _carNow;
+    if (now == null) {
+      _carFrom = next;
+      _carTo = next;
+      return;
+    }
+    final last = _carTo!;
+    if (metersBetween(last, next) < 3) return; // стоит на месте: не дёргаем
+    if (metersBetween(last, next) > 1500) {
+      // скачок (потеря связи): ставим сразу
+      _carFrom = next;
+      _carTo = next;
+      _carAnim.value = 1;
+      return;
+    }
+    _heading = bearingDeg(last, next);
+    _carFrom = now;
+    _carTo = next;
+    _carAnim.forward(from: 0);
+  }
 
   int _rating = 0;
   bool _reviewSent = false;
@@ -45,12 +84,13 @@ class _OrderPageState extends State<OrderPage> {
   void initState() {
     super.initState();
     _refresh();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    _timer = Timer.periodic(_poll, (_) => _refresh());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _carAnim.dispose();
     _reviewText.dispose();
     super.dispose();
   }
@@ -65,6 +105,7 @@ class _OrderPageState extends State<OrderPage> {
       });
       final lat = status.crewLat;
       final lon = status.crewLon;
+      if (lat != null && lon != null) _moveCar(LatLng(lat, lon));
       if (lat != null && lon != null && !_movedToCar) {
         _movedToCar = true;
         _map.move(LatLng(lat, lon), 15);
@@ -165,24 +206,13 @@ class _OrderPageState extends State<OrderPage> {
     return t(known.contains(kind) ? 'st_$kind' : 'st_unknown');
   }
 
-  /// Круги поиска вокруг точки подачи.
+  /// Зелёные круги расходятся от точки подачи, пока ищем машину.
   Marker _searchRings() {
-    Widget ring(double size, int alpha) => Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: Brand.green.withAlpha(alpha),
-            shape: BoxShape.circle,
-          ),
-        );
     return Marker(
       point: _pickup,
       width: 220,
       height: 220,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [ring(220, 20), ring(144, 30), ring(76, 50)],
-      ),
+      child: const IgnorePointer(child: PulseRings(size: 220)),
     );
   }
 
@@ -205,22 +235,22 @@ class _OrderPageState extends State<OrderPage> {
                     MarkerLayer(markers: [
                       if (_searching) _searchRings(),
                       logoMarker(_pickup),
-                      if (crewLat != null && crewLon != null)
-                        Marker(
-                          point: LatLng(crewLat, crewLon),
-                          width: 52,
-                          height: 52,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Brand.rind,
-                              shape: BoxShape.circle,
-                              boxShadow: softShadow,
-                            ),
-                            child: const Icon(Icons.local_taxi,
-                                size: 30, color: Colors.white),
-                          ),
-                        ),
                     ]),
+                    if (crewLat != null && crewLon != null)
+                      AnimatedBuilder(
+                        animation: _carAnim,
+                        builder: (context, _) {
+                          final car = _carNow ?? LatLng(crewLat, crewLon);
+                          return MarkerLayer(markers: [
+                            Marker(
+                              point: car,
+                              width: 56,
+                              height: 56,
+                              child: Center(child: CarIcon(heading: _heading, size: 48)),
+                            ),
+                          ]);
+                        },
+                      ),
                   ],
                 ),
                 if (status != null && !_searching)

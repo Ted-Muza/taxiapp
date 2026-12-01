@@ -24,7 +24,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final MapController _map = MapController();
   final TextEditingController _landmark = TextEditingController();
 
@@ -40,12 +40,19 @@ class _HomePageState extends State<HomePage> {
   String _addr = ''; // адрес под меткой, если Такси-Мастер его знает
   Timer? _addrTimer;
   Timer? _carsTimer;
-  List<GeoPoint> _cars = <GeoPoint>[];
+  List<_Car> _cars = <_Car>[];
+
+  /// Клиент начал выбирать маршрут, но не заказал: через 5 минут тишины
+  /// возвращаемся на главный экран.
+  static const Duration _idleLimit = Duration(minutes: 5);
+  Timer? _idleTimer;
+  DateTime _lastTouch = DateTime.now();
   num _bonus = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadProfile();
     _carsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadCars());
   }
@@ -54,6 +61,8 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _addrTimer?.cancel();
     _carsTimer?.cancel();
+    _idleTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _landmark.dispose();
     super.dispose();
   }
@@ -87,7 +96,25 @@ class _HomePageState extends State<HomePage> {
     if (_step != _Step.pickSrc || !mounted) return;
     try {
       final c = _map.camera.center;
-      final cars = await Api.cars(c.latitude, c.longitude);
+      final fresh = await Api.cars(c.latitude, c.longitude);
+      // Направление считаем по тому, куда машина сдвинулась с прошлого раза.
+      final cars = <_Car>[];
+      for (final g in fresh) {
+        final p = LatLng(g.lat, g.lon);
+        _Car? prev;
+        var best = 300.0;
+        for (final o in _cars) {
+          final d = metersBetween(o.point, p);
+          if (d < best) {
+            best = d;
+            prev = o;
+          }
+        }
+        final heading = prev == null
+            ? ((g.lat * 1e5 + g.lon * 1e5).abs() % 360) // примерно, пока не поехала
+            : (best > 5 ? bearingDeg(prev.point, p) : prev.heading);
+        cars.add(_Car(p, heading));
+      }
       if (mounted) setState(() => _cars = cars);
     } catch (_) {
       // машины на карте — украшение, без них экран работает
@@ -165,6 +192,7 @@ class _HomePageState extends State<HomePage> {
       _step = _Step.pickDst;
     });
     _scheduleAddress();
+    _touch();
   }
 
   Future<void> _setDestination(GeoPoint dst) async {
@@ -185,6 +213,7 @@ class _HomePageState extends State<HomePage> {
         _step = _Step.choose;
         _busy = false;
       });
+      _touch();
       _map.fitCamera(CameraFit.bounds(
         bounds: LatLngBounds.fromPoints(
             [LatLng(src.lat, src.lon), LatLng(dst.lat, dst.lon)]),
@@ -252,6 +281,42 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Перезапускает отсчёт 5 минут; на главном экране отсчёт не нужен.
+  void _touch() {
+    _lastTouch = DateTime.now();
+    _idleTimer?.cancel();
+    if (_step == _Step.pickSrc) return;
+    _idleTimer = Timer(_idleLimit, _resetToStart);
+  }
+
+  /// В фоне таймер может не сработать: проверяем при возвращении в приложение.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _step != _Step.pickSrc &&
+        DateTime.now().difference(_lastTouch) >= _idleLimit) {
+      _resetToStart();
+    }
+  }
+
+  void _resetToStart() {
+    if (!mounted || _busy) return;
+    setState(() {
+      _step = _Step.pickSrc;
+      _src = null;
+      _dst = null;
+      _quotes = <TariffQuote>[];
+      _tariffId = null;
+      _comment = '';
+      _error = null;
+      _addr = '';
+      _landmark.clear();
+    });
+    _locate();
+    _scheduleAddress();
+    _loadCars();
+  }
+
   void _back() {
     setState(() {
       _error = null;
@@ -265,6 +330,7 @@ class _HomePageState extends State<HomePage> {
       _addr = '';
     });
     _scheduleAddress();
+    _touch();
   }
 
   Future<void> _logout() async {
@@ -311,10 +377,10 @@ class _HomePageState extends State<HomePage> {
     if (_step == _Step.pickSrc) {
       for (final c in _cars) {
         markers.add(Marker(
-          point: LatLng(c.lat, c.lon),
-          width: 30,
-          height: 30,
-          child: Icon(Icons.local_taxi, size: 26, color: Brand.ink),
+          point: c.point,
+          width: 40,
+          height: 40,
+          child: Center(child: CarIcon(heading: c.heading, size: 34)),
         ));
       }
     }
@@ -324,6 +390,20 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final picking = _step != _Step.choose;
+    // Кнопка «назад» телефона: сначала шаг назад, и только с главного — выход.
+    return PopScope(
+      canPop: _step == _Step.pickSrc,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) _back();
+      },
+      child: Listener(
+        onPointerDown: (_) => _touch(),
+        child: _scaffold(picking),
+      ),
+    );
+  }
+
+  Widget _scaffold(bool picking) {
     return Scaffold(
       body: Column(
         children: [
@@ -394,7 +474,7 @@ class _HomePageState extends State<HomePage> {
                                 children: [
                                   const LogoBadge(size: 40),
                                   const SizedBox(width: 8),
-                                  Text(t('brand'), style: unb(13, color: Brand.rind)),
+                                  const BrandWordmark(size: 13),
                                 ],
                               ),
                             )
@@ -659,4 +739,11 @@ class _HomePageState extends State<HomePage> {
       ),
     ];
   }
+}
+
+
+class _Car {
+  _Car(this.point, this.heading);
+  final LatLng point;
+  final double heading;
 }
