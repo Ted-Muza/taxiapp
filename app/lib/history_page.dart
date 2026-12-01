@@ -52,7 +52,7 @@ class _HistoryPageState extends State<HistoryPage> {
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Brand.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Brand.line),
       ),

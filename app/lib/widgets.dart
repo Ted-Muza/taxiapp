@@ -156,7 +156,7 @@ class BottomSheetPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Brand.card,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
@@ -247,7 +247,7 @@ class RouteRows extends StatelessWidget {
       child: Column(
         children: [
           _row(from, false),
-          const Divider(height: 1, color: Brand.line, indent: 24),
+          Divider(height: 1, color: Brand.line, indent: 24),
           _row(to, true),
         ],
       ),
@@ -268,7 +268,7 @@ class MapButton extends StatelessWidget {
       width: 48,
       height: 48,
       decoration: BoxDecoration(
-          color: Colors.white, shape: BoxShape.circle, boxShadow: softShadow),
+          color: Brand.card, shape: BoxShape.circle, boxShadow: softShadow),
       child: IconButton(
         icon: Icon(icon, color: Brand.ink),
         tooltip: tooltip,

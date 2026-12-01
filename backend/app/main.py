@@ -5,6 +5,7 @@
 """
 import hashlib
 import hmac
+import json
 import math
 import secrets
 import sqlite3
@@ -12,6 +13,7 @@ import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import jwt
@@ -35,6 +37,11 @@ def db() -> sqlite3.Connection:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS clients ("
         "phone TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at INTEGER NOT NULL)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS saved_addresses ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, kind TEXT NOT NULL, "
+        "title TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, created_at INTEGER NOT NULL)"
     )
     return conn
 
@@ -301,6 +308,90 @@ async def set_name(body: NameIn, request: Request, phone: str = Depends(current_
     save_client(phone, name)
     request.app.state.cache.pop(f"me:{phone}", None)
     return {"name": name}
+
+
+# ---------- любимые адреса: дом, работа, избранное ----------
+
+ADDRESS_KINDS = ("home", "work", "fav")
+MAX_FAVORITES = 20
+
+
+class SavedAddressIn(BaseModel):
+    kind: str = Field(pattern="^(home|work|fav)$")
+    title: str = Field(min_length=1, max_length=120)
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
+
+def saved_list(phone: str) -> list[dict[str, Any]]:
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id, kind, title, lat, lon FROM saved_addresses WHERE phone = ? ORDER BY id",
+            (phone,)).fetchall()
+    return [{"id": r[0], "kind": r[1], "title": r[2], "lat": r[3], "lon": r[4]} for r in rows]
+
+
+@app.get("/api/me/addresses")
+async def my_addresses(phone: str = Depends(current_phone)):
+    return {"items": saved_list(phone)}
+
+
+@app.post("/api/me/addresses")
+async def add_address(body: SavedAddressIn, phone: str = Depends(current_phone)):
+    """Дом и работа бывают по одному (новый заменяет старый), избранных до 20."""
+    title = " ".join(body.title.split())
+    if not title:
+        raise HTTPException(422, "Пустое название адреса")
+    with db() as conn:
+        if body.kind in ("home", "work"):
+            conn.execute("DELETE FROM saved_addresses WHERE phone = ? AND kind = ?",
+                         (phone, body.kind))
+        else:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM saved_addresses WHERE phone = ? AND kind = 'fav'",
+                (phone,)).fetchone()[0]
+            if count >= MAX_FAVORITES:
+                raise HTTPException(400, f"Можно сохранить не больше {MAX_FAVORITES} адресов")
+            conn.execute("DELETE FROM saved_addresses WHERE phone = ? AND kind = 'fav' "
+                         "AND title = ?", (phone, title))
+        conn.execute(
+            "INSERT INTO saved_addresses (phone, kind, title, lat, lon, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (phone, body.kind, title, body.lat, body.lon, int(time.time())))
+    return {"items": saved_list(phone)}
+
+
+@app.delete("/api/me/addresses/{address_id}")
+async def delete_address(address_id: int, phone: str = Depends(current_phone)):
+    with db() as conn:
+        conn.execute("DELETE FROM saved_addresses WHERE id = ? AND phone = ?",
+                     (address_id, phone))
+    return {"items": saved_list(phone)}
+
+
+# ---------- поддержка, акции и новости (правятся в файле content.json) ----------
+
+
+def load_content() -> dict[str, Any]:
+    path = Path(settings.content_file)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    support = data.get("support") if isinstance(data.get("support"), dict) else {}
+    return {
+        "support": {k: str(v) for k, v in support.items() if isinstance(v, (str, int))},
+        "promos": [x for x in data.get("promos", []) if isinstance(x, dict)][:30],
+        "news": [x for x in data.get("news", []) if isinstance(x, dict)][:50],
+    }
+
+
+@app.get("/api/info")
+async def info(phone: str = Depends(current_phone)):
+    """Каждый раз читаем файл заново: поправил content.json, и приложение уже видит."""
+    return load_content()
 
 
 # ---------- адреса ----------

@@ -12,8 +12,40 @@ Future<void> main() async {
   runApp(const TaxiApp());
 }
 
-class TaxiApp extends StatelessWidget {
+class TaxiApp extends StatefulWidget {
   const TaxiApp({super.key});
+
+  @override
+  State<TaxiApp> createState() => _TaxiAppState();
+}
+
+class _TaxiAppState extends State<TaxiApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    themeEpoch.addListener(_rebuild);
+  }
+
+  @override
+  void dispose() {
+    themeEpoch.removeListener(_rebuild);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  /// Телефон переключили на тёмную тему, а у нас выбрано «как в системе».
+  @override
+  void didChangePlatformBrightness() {
+    if (AppState.instance.themeMode == 'system') {
+      AppState.instance.applyTheme();
+      _rebuild();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +62,11 @@ class TaxiApp extends StatelessWidget {
       title: 'Tarvuz Taxi',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // Ключ меняется вместе с темой: так все экраны строятся заново в новых цветах.
+      builder: (context, child) => KeyedSubtree(
+        key: ValueKey<bool>(Brand.dark),
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: start,
     );
   }

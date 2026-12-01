@@ -3,40 +3,49 @@ import 'package:google_fonts/google_fonts.dart';
 
 /// Цвета из брендбука Tarvuz.
 class Brand {
+  /// Включена ли тёмная тема. Меняется в app_state.applyTheme().
+  static bool dark = false;
+
   static const Color rind = Color(0xFF0A4F3C); // корка: шапка, главные кнопки
   static const Color flesh = Color(0xFFE8194B); // мякоть: акценты
   static const Color green = Color(0xFF1FA94C); // свежая зелень
-  static const Color ink = Color(0xFF101413);
-  static const Color grey = Color(0xFF6B7671);
-  static const Color line = Color(0xFFE6EAE6);
-  static const Color light = Color(0xFFF5F7F4);
-  static const Color milk = Color(0xFFFBFAF6);
-  static const Color successBg = Color(0xFFE7F6EC);
   static const Color danger = Color(0xFFB0123A);
   static const Color headerSub = Color(0xFFCFE5DA);
+
+  // Цвета, которые зависят от темы.
+  static Color get ink => dark ? const Color(0xFFEDF2EE) : const Color(0xFF101413);
+  static Color get grey => dark ? const Color(0xFF9AA6A0) : const Color(0xFF6B7671);
+  static Color get line => dark ? const Color(0xFF2B3531) : const Color(0xFFE6EAE6);
+  static Color get light => dark ? const Color(0xFF1E2724) : const Color(0xFFF5F7F4);
+  static Color get milk => dark ? const Color(0xFF0F1412) : const Color(0xFFFBFAF6);
+  static Color get successBg => dark ? const Color(0xFF15382B) : const Color(0xFFE7F6EC);
+  static Color get card => dark ? const Color(0xFF18201D) : Colors.white;
 }
 
 /// Unbounded — заголовки, цены, кнопки.
 TextStyle unb(double size,
-    {FontWeight weight = FontWeight.w700, Color color = Brand.ink, double? height}) {
+    {FontWeight weight = FontWeight.w700, Color? color, double? height}) {
   return GoogleFonts.unbounded(
-      fontSize: size, fontWeight: weight, color: color, height: height);
+      fontSize: size, fontWeight: weight, color: color ?? Brand.ink, height: height);
 }
 
 /// Manrope — основной текст.
 TextStyle man(double size,
-    {FontWeight weight = FontWeight.w500, Color color = Brand.ink, double? height}) {
+    {FontWeight weight = FontWeight.w500, Color? color, double? height}) {
   return GoogleFonts.manrope(
-      fontSize: size, fontWeight: weight, color: color, height: height);
+      fontSize: size, fontWeight: weight, color: color ?? Brand.ink, height: height);
 }
 
 ThemeData buildTheme() {
+  final brightness = Brand.dark ? Brightness.dark : Brightness.light;
   final base = ThemeData(
     useMaterial3: true,
+    brightness: brightness,
     colorScheme: ColorScheme.fromSeed(
       seedColor: Brand.rind,
-      primary: Brand.rind,
-      surface: Colors.white,
+      brightness: brightness,
+      primary: Brand.dark ? Brand.green : Brand.rind,
+      surface: Brand.card,
     ),
     scaffoldBackgroundColor: Brand.milk,
   );

@@ -368,7 +368,7 @@ class _OrderPageState extends State<OrderPage> {
         const SizedBox(height: 16),
         ClipRRect(
           borderRadius: BorderRadius.circular(3),
-          child: const LinearProgressIndicator(
+          child: LinearProgressIndicator(
             minHeight: 6,
             color: Brand.green,
             backgroundColor: Brand.light,
@@ -384,7 +384,7 @@ class _OrderPageState extends State<OrderPage> {
             onPressed: _busy ? null : _cancel,
             style: OutlinedButton.styleFrom(
               foregroundColor: Brand.ink,
-              side: const BorderSide(color: Brand.line),
+              side: BorderSide(color: Brand.line),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: Text(t('cancel'), style: man(15, weight: FontWeight.w700)),
@@ -434,7 +434,7 @@ class _OrderPageState extends State<OrderPage> {
             Container(
               width: 48,
               height: 48,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                   color: Brand.successBg, shape: BoxShape.circle),
               child: Icon(
                   s.driverName.isEmpty ? Icons.headset_mic_outlined : Icons.person_outline,

@@ -46,6 +46,21 @@ class Me {
   final num bonus;
 }
 
+class InfoItem {
+  InfoItem(this.title, this.text, this.date);
+  final String title;
+  final String text;
+  final String date;
+}
+
+/// Контакты поддержки, акции и новости. Правятся на сервере в content.json.
+class Info {
+  Info(this.support, this.promos, this.news);
+  final Map<String, String> support;
+  final List<InfoItem> promos;
+  final List<InfoItem> news;
+}
+
 class HistoryItem {
   HistoryItem(this.orderId, this.time, this.from, this.to, this.sum, this.finished);
   final int orderId;
@@ -115,6 +130,8 @@ class Api {
     try {
       if (method == 'GET') {
         resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+      } else if (method == 'DELETE') {
+        resp = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
       } else {
         resp = await http
             .post(uri, headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
@@ -260,5 +277,57 @@ class Api {
 
   static Future<void> cancelOrder(int orderId) async {
     await _send('POST', '/api/orders/$orderId/cancel');
+  }
+
+  static List<SavedAddress> _savedFrom(Map<String, dynamic> data) {
+    final list = (data['items'] as List<dynamic>? ?? <dynamic>[]);
+    final result = list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return SavedAddress(
+        (m['id'] as num).toInt(),
+        (m['kind'] as String?) ?? 'fav',
+        (m['title'] as String?) ?? '',
+        (m['lat'] as num).toDouble(),
+        (m['lon'] as num).toDouble(),
+      );
+    }).toList();
+    const order = <String, int>{'home': 0, 'work': 1, 'fav': 2};
+    result.sort((a, b) => (order[a.kind] ?? 3).compareTo(order[b.kind] ?? 3));
+    return result;
+  }
+
+  static Future<List<SavedAddress>> savedAddresses() async =>
+      _savedFrom(await _send('GET', '/api/me/addresses'));
+
+  static Future<List<SavedAddress>> saveAddress(
+      String kind, String title, double lat, double lon) async {
+    final data = await _send('POST', '/api/me/addresses',
+        body: {'kind': kind, 'title': title, 'lat': lat, 'lon': lon});
+    return _savedFrom(data);
+  }
+
+  static Future<List<SavedAddress>> deleteAddress(int id) async =>
+      _savedFrom(await _send('DELETE', '/api/me/addresses/$id'));
+
+  static List<InfoItem> _items(dynamic raw) {
+    final list = (raw as List<dynamic>? ?? <dynamic>[]);
+    return list.map((dynamic e) {
+      final m = e as Map<String, dynamic>;
+      return InfoItem(
+        (m['title'] as String?) ?? '',
+        (m['text'] as String?) ?? '',
+        (m['date'] as String?) ?? (m['until'] as String?) ?? '',
+      );
+    }).where((i) => i.title.isNotEmpty).toList();
+  }
+
+  static Future<Info> info() async {
+    final data = await _send('GET', '/api/info');
+    final support = <String, String>{};
+    final raw = data['support'];
+    if (raw is Map<String, dynamic>) {
+      raw.forEach((key, dynamic value) => support[key] = '$value');
+    }
+    return Info(support, _items(data['promos']), _items(data['news']));
   }
 }

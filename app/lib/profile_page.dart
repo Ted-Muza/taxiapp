@@ -5,11 +5,13 @@ import 'api.dart';
 import 'app_state.dart';
 import 'history_page.dart';
 import 'login_page.dart';
+import 'more_pages.dart';
+import 'search_page.dart';
 import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '0.7.0';
+const String appVersion = '0.8.0';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {
@@ -23,21 +25,21 @@ Future<void> _call(String number) async {
 }
 
 /// Белая карточка со строками меню.
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
+class MenuGroup extends StatelessWidget {
+  const MenuGroup({required this.children});
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      if (i > 0) rows.add(const Divider(height: 1, indent: 60, color: Brand.line));
+      if (i > 0) rows.add(Divider(height: 1, indent: 60, color: Brand.line));
       rows.add(children[i]);
     }
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Brand.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Brand.line),
       ),
@@ -47,8 +49,8 @@ class _Group extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row(
+class MenuRow extends StatelessWidget {
+  const MenuRow(
       {required this.icon,
       required this.title,
       this.sub,
@@ -91,7 +93,7 @@ class _Row extends StatelessWidget {
             trailing ??
                 (onTap == null
                     ? const SizedBox.shrink()
-                    : const Icon(Icons.chevron_right, color: Brand.grey)),
+                    : Icon(Icons.chevron_right, color: Brand.grey)),
           ],
         ),
       ),
@@ -99,7 +101,7 @@ class _Row extends StatelessWidget {
   }
 }
 
-AppBar _bar(String title) => AppBar(
+AppBar menuBar(String title) => AppBar(
       backgroundColor: Brand.milk,
       surfaceTintColor: Brand.milk,
       title: Text(title, style: unb(17)),
@@ -169,7 +171,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void _safety() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: Brand.card,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 20, 8, 12),
@@ -185,16 +187,16 @@ class _ProfilePageState extends State<ProfilePage> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: Text(t('safety_note'), style: man(14, color: Brand.grey, height: 1.45)),
               ),
-              _Row(
+              MenuRow(
                   icon: Icons.headset_mic_outlined,
                   title: '${t('operator')}: $dispatcherPhone',
                   onTap: () => _call(dispatcherPhone)),
-              _Row(
+              MenuRow(
                   icon: Icons.local_police_outlined,
                   title: '${t('police')}: 102',
                   color: Brand.danger,
                   onTap: () => _call('102')),
-              _Row(
+              MenuRow(
                   icon: Icons.medical_services_outlined,
                   title: '${t('ambulance')}: 103',
                   color: Brand.danger,
@@ -209,7 +211,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void _info() {
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: Brand.card,
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -295,7 +297,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       children: [
                         _quick(Icons.schedule, t('orders'), () => _open(const HistoryPage())),
                         _quick(Icons.headset_mic_outlined, t('support'),
-                            () => _call(dispatcherPhone)),
+                            () => _open(const SupportPage())),
                         _quick(Icons.place_outlined, t('addresses'),
                             () => _open(const AddressesPage())),
                         _quick(Icons.settings_outlined, t('settings'),
@@ -308,30 +310,35 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
           ),
           const SizedBox(height: 20),
-          _Group(children: [
-            _Row(
+          MenuGroup(children: [
+            MenuRow(
               icon: Icons.card_giftcard,
               title: t('bonuses'),
               sub: t('bonuses_sub'),
               trailing: Text(money(_bonus), style: unb(15, color: Brand.rind)),
             ),
-            _Row(
+            MenuRow(
               icon: Icons.payments_outlined,
               title: t('payment'),
               sub: t('cash'),
-              trailing: const Icon(Icons.money, color: Brand.green),
+              onTap: () => _open(const CardsPage()),
+            ),
+            MenuRow(
+              icon: Icons.campaign_outlined,
+              title: t('news'),
+              onTap: () => _open(const NewsPage()),
             ),
           ]),
-          _Group(children: [
-            _Row(
+          MenuGroup(children: [
+            MenuRow(
                 icon: Icons.local_taxi_outlined,
                 title: t('work_taxi'),
                 sub: t('work_taxi_sub'),
                 onTap: () => _call(dispatcherPhone)),
-            _Row(icon: Icons.shield_outlined, title: t('safety'), onTap: _safety),
+            MenuRow(icon: Icons.shield_outlined, title: t('safety'), onTap: _safety),
           ]),
-          _Group(children: [
-            _Row(icon: Icons.info_outline, title: t('info'), onTap: _info),
+          MenuGroup(children: [
+            MenuRow(icon: Icons.info_outline, title: t('info'), onTap: _info),
           ]),
           const SizedBox(height: 16),
         ],
@@ -350,40 +357,141 @@ class AddressesPage extends StatefulWidget {
 }
 
 class _AddressesPageState extends State<AddressesPage> {
+  List<SavedAddress> _saved = AppState.instance.saved;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await Api.savedAddresses();
+      AppState.instance.saved = list;
+      if (mounted) setState(() => _saved = list);
+    } catch (_) {
+      // покажем то, что уже знаем
+    }
+  }
+
+  SavedAddress? _of(String kind) {
+    for (final a in _saved) {
+      if (a.kind == kind) return a;
+    }
+    return null;
+  }
+
+  void _toast(Object e) {
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e is ApiException ? e.message : t('err_network'))));
+  }
+
+  Future<void> _pick(String kind) async {
+    final result = await Navigator.of(context).push<SearchResult>(
+      MaterialPageRoute<SearchResult>(
+        builder: (_) => SearchPage(
+          pickupTitle: '',
+          title: t(kind == 'home' ? 'home' : (kind == 'work' ? 'work' : 'favorites')),
+          showPickup: false,
+          allowMap: false,
+          useSaved: false,
+        ),
+      ),
+    );
+    final item = result?.address;
+    if (item == null || !mounted) return;
+    try {
+      final list = await Api.saveAddress(kind, item.title, item.lat, item.lon);
+      AppState.instance.saved = list;
+      if (mounted) setState(() => _saved = list);
+    } catch (e) {
+      if (mounted) _toast(e);
+    }
+  }
+
+  Future<void> _remove(int id) async {
+    try {
+      final list = await Api.deleteAddress(id);
+      AppState.instance.saved = list;
+      if (mounted) setState(() => _saved = list);
+    } catch (e) {
+      if (mounted) _toast(e);
+    }
+  }
+
+  Widget _slot(String kind, IconData icon, String addKey) {
+    final a = _of(kind);
+    return MenuRow(
+      icon: icon,
+      title: t(kind),
+      sub: a == null ? t(addKey) : a.title,
+      onTap: () => _pick(kind),
+      trailing: a == null
+          ? null
+          : IconButton(
+              tooltip: t('delete'),
+              icon: Icon(Icons.close, color: Brand.grey),
+              onPressed: () => _remove(a.id),
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final items = AppState.instance.recents;
+    final favs = _saved.where((a) => a.kind == 'fav').toList();
+    final recents = AppState.instance.recents;
+    Widget heading(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+          child: Text(text, style: unb(14, color: Brand.grey)),
+        );
     return Scaffold(
-      appBar: _bar(t('addresses')),
-      body: items.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text(t('no_addresses'),
-                    textAlign: TextAlign.center, style: man(15, color: Brand.grey)),
+      appBar: menuBar(t('addresses')),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 8, bottom: 24),
+        children: [
+          MenuGroup(children: [
+            _slot('home', Icons.home_outlined, 'add_home'),
+            _slot('work', Icons.work_outline, 'add_work'),
+          ]),
+          heading(t('favorites')),
+          MenuGroup(children: [
+            for (final a in favs)
+              MenuRow(
+                icon: Icons.favorite_border,
+                title: a.title,
+                trailing: IconButton(
+                  tooltip: t('delete'),
+                  icon: Icon(Icons.close, color: Brand.grey),
+                  onPressed: () => _remove(a.id),
+                ),
               ),
-            )
-          : ListView(
-              padding: const EdgeInsets.only(top: 8),
-              children: [
-                _Group(children: [
-                  for (final r in List<Map<String, dynamic>>.of(items))
-                    _Row(
-                      icon: Icons.place_outlined,
-                      title: (r['title'] as String?) ?? '',
-                      trailing: IconButton(
-                        tooltip: t('delete'),
-                        icon: const Icon(Icons.close, color: Brand.grey),
-                        onPressed: () async {
-                          await AppState.instance
-                              .removeRecent((r['title'] as String?) ?? '');
-                          if (mounted) setState(() {});
-                        },
-                      ),
-                    ),
-                ]),
-              ],
+            MenuRow(
+              icon: Icons.add_circle_outline,
+              title: t('add_fav'),
+              onTap: () => _pick('fav'),
             ),
+          ]),
+          if (recents.isNotEmpty) ...[
+            heading(t('recent_addr')),
+            MenuGroup(children: [
+              for (final r in List<Map<String, dynamic>>.of(recents))
+                MenuRow(
+                  icon: Icons.history,
+                  title: (r['title'] as String?) ?? '',
+                  trailing: IconButton(
+                    tooltip: t('delete'),
+                    icon: Icon(Icons.close, color: Brand.grey),
+                    onPressed: () async {
+                      await AppState.instance.removeRecent((r['title'] as String?) ?? '');
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ),
+            ]),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -403,7 +511,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: Brand.card,
         title: Text(t('your_name'), style: unb(17)),
         content: TextField(
           controller: controller,
@@ -442,7 +550,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: Brand.card,
         title: Text(t('logout_q'), style: unb(17)),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('no'))),
@@ -460,39 +568,53 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
+    Widget themeMark(String mode) => state.themeMode == mode
+        ? const Icon(Icons.check_circle, color: Brand.green)
+        : Icon(Icons.circle_outlined, color: Brand.line);
     Widget mark(String code) => state.lang == code
         ? const Icon(Icons.check_circle, color: Brand.green)
-        : const Icon(Icons.circle_outlined, color: Brand.line);
+        : Icon(Icons.circle_outlined, color: Brand.line);
     return Scaffold(
-      appBar: _bar(t('settings')),
+      appBar: menuBar(t('settings')),
       body: ListView(
         padding: const EdgeInsets.only(top: 8),
         children: [
-          _Group(children: [
-            _Row(
+          MenuGroup(children: [
+            MenuRow(
                 icon: Icons.person_outline,
                 title: t('your_name'),
                 sub: state.name,
                 onTap: _editName),
-            _Row(
+            MenuRow(
                 icon: Icons.phone_outlined,
                 title: t('phone'),
                 sub: prettyPhone(state.phone)),
           ]),
-          _Group(children: [
-            _Row(
+          MenuGroup(children: [
+            for (final m in const <String>['system', 'light', 'dark'])
+              MenuRow(
+                  icon: m == 'dark'
+                      ? Icons.dark_mode_outlined
+                      : (m == 'light' ? Icons.light_mode_outlined : Icons.brightness_auto),
+                  title: t('theme_$m'),
+                  sub: m == 'system' ? t('theme_note') : null,
+                  trailing: themeMark(m),
+                  onTap: () => AppState.instance.setThemeMode(m)),
+          ]),
+          MenuGroup(children: [
+            MenuRow(
                 icon: Icons.language,
                 title: "O'zbekcha",
                 trailing: mark('uz'),
                 onTap: () => _lang('uz')),
-            _Row(
+            MenuRow(
                 icon: Icons.language,
                 title: 'Русский',
                 trailing: mark('ru'),
                 onTap: () => _lang('ru')),
           ]),
-          _Group(children: [
-            _Row(
+          MenuGroup(children: [
+            MenuRow(
                 icon: Icons.logout,
                 title: t('logout'),
                 color: Brand.danger,

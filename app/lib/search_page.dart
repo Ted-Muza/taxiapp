@@ -20,8 +20,21 @@ class SearchResult {
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.pickupTitle});
+  const SearchPage({
+    super.key,
+    required this.pickupTitle,
+    this.title,
+    this.showPickup = true,
+    this.allowMap = true,
+    this.useSaved = true,
+  });
   final String pickupTitle;
+  final String? title;
+  final bool showPickup;
+  final bool allowMap;
+
+  /// Показывать дом, работу и любимые адреса сверху списка.
+  final bool useSaved;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -85,6 +98,17 @@ class _SearchPageState extends State<SearchPage> {
         .toList();
   }
 
+  List<_Entry> _saved() {
+    if (!widget.useSaved) return <_Entry>[];
+    return AppState.instance.saved.map((a) {
+      final icon = a.kind == 'home'
+          ? Icons.home_outlined
+          : (a.kind == 'work' ? Icons.work_outline : Icons.favorite_border);
+      final label = a.kind == 'fav' ? '' : t(a.kind);
+      return _Entry(AddressItem(a.title, label, a.lat, a.lon), icon);
+    }).toList();
+  }
+
   Widget _tile(AddressItem item, IconData icon) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20),
@@ -101,13 +125,19 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final showRecents = !_searched && !_loading;
-    final list = showRecents ? _recents() : _items;
+    final list = <_Entry>[];
+    if (showRecents) {
+      list.addAll(_saved());
+      list.addAll(_recents().map((a) => _Entry(a, Icons.history)));
+    } else {
+      list.addAll(_items.map((a) => _Entry(a, Icons.place_outlined)));
+    }
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Brand.card,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        title: Text(t('route'), style: unb(17)),
+        backgroundColor: Brand.card,
+        surfaceTintColor: Brand.card,
+        title: Text(widget.title ?? t('route'), style: unb(17)),
       ),
       body: Column(
         children: [
@@ -115,6 +145,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             child: Column(
               children: [
+                if (widget.showPickup) ...[
                 Container(
                   height: 52,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -143,6 +174,7 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                ],
                 TextField(
                   controller: _query,
                   autofocus: true,
@@ -166,9 +198,10 @@ class _SearchPageState extends State<SearchPage> {
               ],
             ),
           ),
+          if (widget.allowMap)
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: const CircleAvatar(
+            leading: CircleAvatar(
               backgroundColor: Brand.successBg,
               child: Icon(Icons.map_outlined, size: 18, color: Brand.rind),
             ),
@@ -176,7 +209,7 @@ class _SearchPageState extends State<SearchPage> {
                 style: man(15, weight: FontWeight.w700, color: Brand.rind)),
             onTap: () => Navigator.of(context).pop(SearchResult.map()),
           ),
-          const Divider(height: 1, color: Brand.line),
+          Divider(height: 1, color: Brand.line),
           if (_loading) const LinearProgressIndicator(minHeight: 2, color: Brand.green),
           Expanded(
             child: list.isEmpty
@@ -186,13 +219,18 @@ class _SearchPageState extends State<SearchPage> {
                 : ListView.separated(
                     itemCount: list.length,
                     separatorBuilder: (_, __) =>
-                        const Divider(height: 1, color: Brand.line, indent: 76),
-                    itemBuilder: (_, i) => _tile(
-                        list[i], showRecents ? Icons.history : Icons.place_outlined),
+                        Divider(height: 1, color: Brand.line, indent: 76),
+                    itemBuilder: (_, i) => _tile(list[i].item, list[i].icon),
                   ),
           ),
         ],
       ),
     );
   }
+}
+
+class _Entry {
+  _Entry(this.item, this.icon);
+  final AddressItem item;
+  final IconData icon;
 }

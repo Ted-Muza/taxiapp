@@ -86,6 +86,9 @@ class Settings:
 
     db_path: str = os.getenv("DB_PATH", str(BASE_DIR / "orders.db"))
 
+    # Файл с контактами поддержки, акциями и новостями
+    content_file: str = os.getenv("CONTENT_FILE", str(BASE_DIR / "content.json"))
+
     def check(self) -> None:
         missing = [
             name

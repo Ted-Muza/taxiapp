@@ -73,6 +73,11 @@ class _HomePageState extends State<HomePage> {
       }
       final me = await Api.me();
       if (mounted) setState(() => _bonus = me.bonus);
+      try {
+        AppState.instance.saved = await Api.savedAddresses();
+      } catch (_) {
+        // любимые адреса не обязательны для заказа
+      }
     } catch (e) {
       if (e is ApiException && e.status == 401) _logout();
     }
@@ -309,7 +314,7 @@ class _HomePageState extends State<HomePage> {
           point: LatLng(c.lat, c.lon),
           width: 30,
           height: 30,
-          child: const Icon(Icons.local_taxi, size: 26, color: Brand.ink),
+          child: Icon(Icons.local_taxi, size: 26, color: Brand.ink),
         ));
       }
     }
@@ -520,7 +525,7 @@ class _HomePageState extends State<HomePage> {
                 Image.asset('assets/logo.png', width: 26),
                 const SizedBox(width: 12),
                 Expanded(child: Text(t('where_to'), style: unb(15))),
-                const Icon(Icons.chevron_right, color: Brand.grey),
+                Icon(Icons.chevron_right, color: Brand.grey),
               ],
             ),
           ),
@@ -601,7 +606,7 @@ class _HomePageState extends State<HomePage> {
           style: OutlinedButton.styleFrom(
             foregroundColor: Brand.ink,
             disabledForegroundColor: Brand.ink,
-            side: const BorderSide(color: Brand.line),
+            side: BorderSide(color: Brand.line),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           icon: Icon(icon, size: 18),

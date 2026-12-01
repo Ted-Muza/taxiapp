@@ -145,7 +145,7 @@ class _LoginPageState extends State<LoginPage> {
       prefixText: prefix,
       prefixStyle: man(18, weight: FontWeight.w700, color: Brand.grey),
       filled: true,
-      fillColor: Colors.white,
+      fillColor: Brand.card,
       enabledBorder: border(Brand.line, 1),
       focusedBorder: border(Brand.rind, 2),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),

@@ -336,3 +336,37 @@ def test_name_is_cleaned_and_kept(client):
     assert client.post("/api/me/name", json={"name": " Muzaffar "}, headers=head).json() == {
         "name": "Muzaffar"}
     assert client.get("/api/me", headers=head).json()["name"] == "Muzaffar"
+
+
+def test_saved_addresses(client):
+    head = auth(client)
+    assert client.get("/api/me/addresses", headers=head).json() == {"items": []}
+    home = {"kind": "home", "title": "Bo'ka, Markaz", "lat": 41.1, "lon": 69.2}
+    assert len(client.post("/api/me/addresses", json=home, headers=head).json()["items"]) == 1
+    home["title"] = "Yangi uy"
+    items = client.post("/api/me/addresses", json=home, headers=head).json()["items"]
+    assert [i["title"] for i in items] == ["Yangi uy"]  # дом только один
+    fav = {"kind": "fav", "title": "Bozor", "lat": 41.2, "lon": 69.3}
+    client.post("/api/me/addresses", json=fav, headers=head)
+    items = client.post("/api/me/addresses", json=fav, headers=head).json()["items"]
+    assert [i["kind"] for i in items] == ["home", "fav"]  # повтор не плодится
+    bad = {"kind": "x", "title": "q", "lat": 1, "lon": 1}
+    assert client.post("/api/me/addresses", json=bad, headers=head).status_code == 422
+    fav_id = items[1]["id"]
+    after = client.delete(f"/api/me/addresses/{fav_id}", headers=head).json()["items"]
+    assert [i["kind"] for i in after] == ["home"]
+
+
+def test_saved_addresses_are_private(client):
+    head = auth(client)
+    client.post("/api/me/addresses", headers=head,
+                json={"kind": "fav", "title": "Moe", "lat": 1, "lon": 1})
+    assert client.get("/api/me/addresses").status_code in (401, 403)
+
+
+def test_info_comes_from_content_file(client):
+    head = auth(client)
+    data = client.get("/api/info", headers=head).json()
+    assert set(data) == {"support", "promos", "news"}
+    assert "telegram" in data["support"]
+    assert client.get("/api/info").status_code in (401, 403)

@@ -1,10 +1,26 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'theme.dart';
 
 /// Адрес посредника по умолчанию. Задаётся при сборке:
 /// flutter build apk --dart-define=API_URL=http://1.2.3.4:8080
 const String defaultServerUrl = String.fromEnvironment('API_URL', defaultValue: '');
+
+/// Адрес, сохранённый клиентом на сервере: дом, работа или избранное.
+class SavedAddress {
+  SavedAddress(this.id, this.kind, this.title, this.lat, this.lon);
+  final int id;
+  final String kind; // home | work | fav
+  final String title;
+  final double lat;
+  final double lon;
+}
+
+/// Растёт при смене темы: по нему приложение перерисовывается целиком.
+final ValueNotifier<int> themeEpoch = ValueNotifier<int>(0);
 
 /// То, что приложение помнит между запусками.
 class AppState {
@@ -18,6 +34,12 @@ class AppState {
   String phone = '';
   String name = '';
   String lang = 'uz';
+
+  /// Тема: system | light | dark.
+  String themeMode = 'system';
+
+  /// Любимые адреса с сервера (обновляются при открытии экранов).
+  List<SavedAddress> saved = <SavedAddress>[];
   int? activeOrderId;
 
   /// Данные активного заказа для экрана статуса.
@@ -36,6 +58,8 @@ class AppState {
     token = _prefs.getString('token') ?? '';
     phone = _prefs.getString('phone') ?? '';
     lang = _prefs.getString('lang') ?? 'uz';
+    themeMode = _prefs.getString('themeMode') ?? 'system';
+    applyTheme();
     activeOrderId = _prefs.getInt('activeOrderId');
     orderFrom = _prefs.getString('orderFrom') ?? '';
     name = _prefs.getString('name') ?? '';
@@ -80,6 +104,20 @@ class AppState {
   Future<void> removeRecent(String title) async {
     recents.removeWhere((r) => r['title'] == title);
     await _prefs.setString('recents', jsonEncode(recents));
+  }
+
+  /// Выставляет цвета под выбранную тему (для режима «как в системе» смотрит на телефон).
+  void applyTheme() {
+    final system = WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+        Brightness.dark;
+    Brand.dark = themeMode == 'dark' || (themeMode == 'system' && system);
+  }
+
+  Future<void> setThemeMode(String value) async {
+    themeMode = value;
+    await _prefs.setString('themeMode', value);
+    applyTheme();
+    themeEpoch.value++;
   }
 
   Future<void> setLang(String value) async {
