@@ -5,6 +5,7 @@ import 'api.dart';
 import 'profile_page.dart';
 import 'strings.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 /// Ссылку на Telegram можно писать как @name, name или полным адресом.
 Uri? telegramUri(String raw) {
