@@ -370,3 +370,13 @@ def test_info_comes_from_content_file(client):
     assert set(data) == {"support", "promos", "news"}
     assert "telegram" in data["support"]
     assert client.get("/api/info").status_code in (401, 403)
+
+
+def test_map_file_is_served_in_pieces_without_login(client):
+    from pathlib import Path
+    from app.config import settings
+    (Path(settings.maps_dir) / "t.pmtiles").write_bytes(b"0123456789")
+    r = client.get("/maps/t.pmtiles", headers={"Range": "bytes=2-5"})
+    assert r.status_code == 206 and r.content == b"2345"
+    for _ in range(200):  # карта не упирается в общий предел запросов
+        assert client.get("/maps/t.pmtiles", headers={"Range": "bytes=0-1"}).status_code == 206

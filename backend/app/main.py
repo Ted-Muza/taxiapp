@@ -19,6 +19,7 @@ from typing import Any
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import sms
@@ -113,10 +114,18 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Tarvuz Taxi backend", lifespan=lifespan)
 
+# Карта для приложения: файл uzbekistan.pmtiles лежит в папке maps рядом с .env.
+# Это публичные данные OpenStreetMap, поэтому отдаём без входа. Читается кусками (Range).
+_maps_dir = Path(settings.maps_dir)
+_maps_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/maps", StaticFiles(directory=str(_maps_dir)), name="maps")
+
 
 @app.middleware("http")
 async def ip_limit(request: Request, call_next):
     """Общий предел на адрес: приложение столько не шлёт, а перебор и боты упираются."""
+    if request.url.path.startswith("/maps/"):
+        return await call_next(request)  # карта читается кусками, много мелких запросов
     try:
         rate_limit("ip:" + client_ip(request), settings.ip_limit_per_min, 60)
     except HTTPException as exc:

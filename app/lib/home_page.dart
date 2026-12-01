@@ -346,7 +346,7 @@ class _HomePageState extends State<HomePage> {
                     },
                   ),
                   children: [
-                    mapTiles(),
+                    const BaseMap(),
                     MarkerLayer(markers: _markers()),
                   ],
                 ),

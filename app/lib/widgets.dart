@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:vector_map_tiles/vector_map_tiles.dart';
+import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
+import 'app_state.dart';
 import 'theme.dart';
 
 const LatLng defaultCenter = LatLng(40.8118, 69.2055); // Бука
@@ -9,8 +12,44 @@ const String tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const String tileUserAgent = 'uz.tarvuz.taxi';
 const String dispatcherPhone = '1057';
 
+/// Запасная карта: обычные плитки OpenStreetMap. Нужна, только пока нашего файла карты нет.
 TileLayer mapTiles() =>
     TileLayer(urlTemplate: tileUrl, userAgentPackageName: tileUserAgent);
+
+/// Наша карта Узбекистана читается кусками с нашего же сервера (бэкенд, папка maps).
+Future<PmTilesVectorTileProvider>? _mapProvider;
+
+Future<PmTilesVectorTileProvider> _loadMap() {
+  return _mapProvider ??= PmTilesVectorTileProvider.fromSource(
+          '${AppState.instance.serverUrl}/maps/uzbekistan.pmtiles')
+      .catchError((Object e) {
+    _mapProvider = null; // в следующий раз попробуем снова
+    throw e;
+  });
+}
+
+/// Основа карты для FlutterMap: светлая или тёмная, как выбрана тема приложения.
+class BaseMap extends StatelessWidget {
+  const BaseMap({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PmTilesVectorTileProvider>(
+      future: _loadMap(),
+      builder: (context, snap) {
+        final provider = snap.data;
+        if (provider != null) {
+          return VectorTileLayer(
+            theme: Brand.dark ? ProtomapsThemes.darkV4() : ProtomapsThemes.lightV4(),
+            tileProviders: TileProviders(<String, VectorTileProvider>{'protomaps': provider}),
+          );
+        }
+        if (snap.hasError) return mapTiles();
+        return const SizedBox.shrink();
+      },
+    );
+  }
+}
 
 final List<BoxShadow> softShadow = <BoxShadow>[
   BoxShadow(

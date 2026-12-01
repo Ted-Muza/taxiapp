@@ -201,7 +201,7 @@ class _OrderPageState extends State<OrderPage> {
                   mapController: _map,
                   options: MapOptions(initialCenter: _pickup, initialZoom: 15),
                   children: [
-                    mapTiles(),
+                    const BaseMap(),
                     MarkerLayer(markers: [
                       if (_searching) _searchRings(),
                       logoMarker(_pickup),

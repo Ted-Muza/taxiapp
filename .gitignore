@@ -9,3 +9,6 @@ app/.dart_tool/
 app/pubspec.lock
 app/.flutter-plugins*
 logs/
+
+backend/maps/*.pmtiles
+backend/maps/pmtiles.exe

@@ -86,6 +86,9 @@ class Settings:
 
     db_path: str = os.getenv("DB_PATH", str(BASE_DIR / "orders.db"))
 
+    # Папка с картой (uzbekistan.pmtiles)
+    maps_dir: str = os.getenv("MAPS_DIR", str(BASE_DIR / "maps"))
+
     # Файл с контактами поддержки, акциями и новостями
     content_file: str = os.getenv("CONTENT_FILE", str(BASE_DIR / "content.json"))
 
