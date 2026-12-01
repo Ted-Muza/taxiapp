@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -402,7 +404,7 @@ class _CarPainter extends CustomPainter {
       ..strokeWidth = 1);
     final glass = Paint()..color = const Color(0xFF2B3A44);
     // лобовое стекло
-    final front = Path()
+    final front = ui.Path()
       ..moveTo(w * 0.14, h * 0.30)
       ..quadraticBezierTo(w * 0.5, h * 0.22, w * 0.86, h * 0.30)
       ..lineTo(w * 0.78, h * 0.42)
@@ -415,7 +417,7 @@ class _CarPainter extends CustomPainter {
             Radius.circular(w * 0.12)),
         Paint()..color = Color.lerp(body, const Color(0xFF000000), 0.06)!);
     // заднее стекло
-    final rear = Path()
+    final rear = ui.Path()
       ..moveTo(w * 0.22, h * 0.73)
       ..quadraticBezierTo(w * 0.5, h * 0.71, w * 0.78, h * 0.73)
       ..lineTo(w * 0.84, h * 0.84)
