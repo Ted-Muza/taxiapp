@@ -72,6 +72,11 @@ class _OrderPageState extends State<OrderPage> {
         _map.move(LatLng(lat, lon), 15);
       }
       if (status.closed) _timer?.cancel();
+      // Отменённый заказ (клиентом или диспетчером) — сразу на главный экран.
+      if (status.stateKind == 'aborted') {
+        await _newOrder(message: t('st_aborted'));
+        return;
+      }
     } catch (e) {
       if (!mounted) return;
       if (e is ApiException && e.status == 401) {
@@ -113,7 +118,9 @@ class _OrderPageState extends State<OrderPage> {
     setState(() => _busy = true);
     try {
       await Api.cancelOrder(widget.orderId);
-      await _refresh();
+      _timer?.cancel();
+      await _newOrder(message: t('st_aborted'));
+      return;
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e is ApiException ? e.message : t('err_network'));
@@ -143,9 +150,21 @@ class _OrderPageState extends State<OrderPage> {
     }
   }
 
-  Future<void> _newOrder() async {
+  bool _leaving = false;
+
+  Future<void> _newOrder({String? message}) async {
+    if (_leaving) return;
+    _leaving = true;
+    _timer?.cancel();
     await AppState.instance.setActiveOrder(null);
     if (!mounted) return;
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ));
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(builder: (_) => const HomePage()),
     );
