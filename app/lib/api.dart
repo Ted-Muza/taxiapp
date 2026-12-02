@@ -29,7 +29,7 @@ class TariffQuote {
   final int tariffId;
   final String name;
   final num? sum;
-  final String car; // spark | cobalt | labo | ""
+  final String car; // spark | cobalt | labo | box | ""
 }
 
 class AddressItem {

@@ -632,7 +632,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final bg = selected ? Brand.successBg : Brand.light;
     final sum = q.sum;
     Widget car;
-    if (q.car == 'spark' || q.car == 'cobalt') {
+    if (q.car == 'spark' || q.car == 'cobalt' || q.car == 'box') {
       car = Image.asset('assets/${q.car}.png', height: 44);
     } else if (q.car == 'labo') {
       // у картинки белый фон — умножаем на цвет карточки, чтобы он слился

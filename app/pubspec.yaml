@@ -1,7 +1,7 @@
 name: taxi_client
 description: Tarvuz Taxi — клиентское приложение поверх Такси-Мастера.
 publish_to: "none"
-version: 0.9.0+10
+version: 0.9.1+11
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -31,6 +31,7 @@ flutter:
     - assets/spark.png
     - assets/cobalt.png
     - assets/labo.png
+    - assets/box.png
 
 flutter_launcher_icons:
   android: true
