@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'app_state.dart';
+import 'order_details_page.dart';
 import 'strings.dart';
 import 'theme.dart';
 
@@ -50,13 +51,20 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget _card(HistoryItem h) {
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Brand.card,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Brand.line),
       ),
-      child: Row(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => OrderDetailsPage(item: h))),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
@@ -106,6 +114,9 @@ class _HistoryPageState extends State<HistoryPage> {
             ),
           ),
         ],
+            ),
+          ),
+        ),
       ),
     );
   }

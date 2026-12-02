@@ -64,6 +64,7 @@ def fake_tm(request: httpx.Request) -> httpx.Response:
                    "car_number": "01A123BC", "total_sum": 6800, "driver_id": 7,
                    "phone": "998998998525", "source": "Bozor", "destination": "Shifoxona",
                    "source_lat": 40.8118, "source_lon": 69.2055,
+                   "start_time": "20261203013000",
                    "crew_coords": {"lat": 40.81, "lon": 69.2}})
     if name == "get_order_states_list":
         return ok({"order_states": [{"id": 4, "name": "Выполнен", "state_type": "finished"},
@@ -201,8 +202,17 @@ def test_quote_returns_allowed_active_tariffs(client):
         {"tariff_id": 46, "name": "Ekonom", "car": "spark", "sum": 6800},
         {"tariff_id": 3, "name": "Комфорт день", "car": "", "sum": 9000},
     ]
-    assert calls[0][1]["analyze_route"] is True
+    # расстояние считаем сами: ~1 км по прямой × 1,3
+    assert calls[0][1]["analyze_route"] is False
+    assert 1.0 < calls[0][1]["distance_city"] < 1.6
+    assert r.json()["distance_km"] == calls[0][1]["distance_city"]
     assert calls[0][1]["phone"] == "998998998525"
+
+
+def test_far_trip_costs_more_distance(client):
+    far = {"src": ROUTE["src"], "dst": {"lat": 41.3, "lon": 69.28}}  # ~55 км
+    client.post("/api/quote", json=far, headers=auth(client))
+    assert calls[0][1]["distance_city"] > 60
 
 
 def test_order_lifecycle(client):
@@ -215,7 +225,8 @@ def test_order_lifecycle(client):
     assert sent["crew_group_id"] == 2 and sent["is_prior"] is False
     assert sent["addresses"][0] == {"address": "Bozor", "lat": 40.811848, "lon": 69.205452}
     assert sent["addresses"][1]["address"] == "Точка на карте (назначение)"
-    assert sent["comment"] == "[Приложение] Ali. у ворот"
+    assert sent["comment"].startswith("[Приложение] Ali. Цена в приложении: 6800 сум, ~")
+    assert sent["comment"].endswith("км. у ворот")
     assert sent["customer"] == "Ali"
 
     status = client.get("/api/orders/225686", headers=headers).json()
@@ -223,6 +234,10 @@ def test_order_lifecycle(client):
     assert status["car"] == "белый Chevrolet Cobalt"
     assert status["car_number"] == "01A123BC"
     assert status["crew"] == {"lat": 40.81, "lon": 69.2}
+    # детали поездки: тариф из нашего заказа, точка подачи
+    assert status["tariff"] == "Ekonom"
+    assert status["from_point"] == {"lat": 40.8118, "lon": 69.2055}
+    assert status["to_point"] is None
 
     assert client.post("/api/orders/225686/cancel", headers=headers).json() == {"ok": True}
     assert calls[-1] == ("change_order_state", "order_id=225686&new_state=34")

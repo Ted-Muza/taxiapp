@@ -45,6 +45,9 @@ def db() -> sqlite3.Connection:
         "id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, kind TEXT NOT NULL, "
         "title TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, created_at INTEGER NOT NULL)"
     )
+    ocols = {r[1] for r in conn.execute("PRAGMA table_info(orders)")}
+    if "tariff_id" not in ocols:  # тариф заказа для экрана «детали поездки»
+        conn.execute("ALTER TABLE orders ADD COLUMN tariff_id INTEGER")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(saved_addresses)")}
     if "name" not in cols:  # своё название адреса («Onamning uyi»), появилось позже
         conn.execute("ALTER TABLE saved_addresses ADD COLUMN name TEXT NOT NULL DEFAULT ''")
@@ -63,10 +66,29 @@ def client_name(phone: str) -> str:
     return row[0] if row else ""
 
 
-def save_order(order_id: int, phone: str) -> None:
+def save_order(order_id: int, phone: str, tariff_id: int | None = None) -> None:
+    """Запоминает владельца заказа; тариф не затираем, если его не передали."""
     with db() as conn:
-        conn.execute("INSERT OR REPLACE INTO orders VALUES (?, ?, ?)",
-                     (order_id, phone, int(time.time())))
+        conn.execute(
+            "INSERT INTO orders (order_id, phone, created_at, tariff_id) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(order_id) DO UPDATE SET phone = excluded.phone, "
+            "tariff_id = COALESCE(excluded.tariff_id, orders.tariff_id)",
+            (order_id, phone, int(time.time()), tariff_id))
+
+
+def order_tariff(order_id: int) -> int | None:
+    with db() as conn:
+        row = conn.execute("SELECT tariff_id FROM orders WHERE order_id = ?",
+                           (order_id,)).fetchone()
+    return row[0] if row and row[0] is not None else None
+
+
+def point(lat: Any, lon: Any) -> dict[str, float] | None:
+    try:
+        la, lo = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
+    return {"lat": la, "lon": lo} if la and lo else None
 
 
 def order_owner(order_id: int) -> str | None:
@@ -613,6 +635,7 @@ async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_ph
                 client: TMClient = Depends(tm)):
     """Цена поездки по каждому разрешённому тарифу."""
     rate_limit("quote:" + phone, limit=30, window_sec=60)
+    km = road_km(body.src, body.dst)
     result = []
     for tariff in await allowed_tariffs(request, client):
         try:
@@ -620,6 +643,7 @@ async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_ph
                 tariff_id=tariff["id"], crew_group_id=settings.crew_group_id,
                 phone=phone, source_time=now_tm(),
                 src=(body.src.lat, body.src.lon), dst=(body.dst.lat, body.dst.lon),
+                distance_km=km,
             )
         except TMError:
             continue  # тариф не считается для этого маршрута — не показываем
@@ -627,7 +651,15 @@ async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_ph
         result.append({"tariff_id": tariff["id"],
                        "name": label or tariff["name"].strip(),
                        "car": car, "sum": cost.get("sum")})
-    return {"tariffs": result}
+    return {"tariffs": result, "distance_km": km}
+
+
+def road_km(src: "Point", dst: "Point") -> float | None:
+    """Примерная длина пути по дорогам; None — считает сам Такси-Мастер."""
+    if settings.route_factor <= 0:
+        return None
+    straight = distance_km((src.lat, src.lon), (dst.lat, dst.lon))
+    return round(max(straight * settings.route_factor, 0.5), 2)
 
 
 # ---------- заказы ----------
@@ -651,15 +683,30 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
         raise HTTPException(status_code=400, detail="Тариф недоступен")
     rate_limit("order:" + phone, limit=5, window_sec=600)
     name = client_name(phone)
+    # Цена, которую клиент видел в приложении, и расстояние — в комментарий заказа,
+    # чтобы диспетчер и водитель видели ту же сумму.
+    km = road_km(body.src, body.dst)
+    price_note = ""
+    if km is not None:
+        try:
+            cost = await client.calc_cost(
+                tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
+                phone=phone, source_time=now_tm(),
+                src=(body.src.lat, body.src.lon), dst=(body.dst.lat, body.dst.lon),
+                distance_km=km)
+            if cost.get("sum") is not None:
+                price_note = f"Цена в приложении: {cost['sum']} сум, ~{km:g} км."
+        except TMError:
+            price_note = f"~{km:g} км."
     order_id = await client.create_order(
         tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
         phone=phone, customer=name, source_time=now_tm(),
         addresses=[address(body.src, "Точка на карте (подача)"),
                    address(body.dst, "Точка на карте (назначение)")],
         comment=" ".join(x for x in ("[Приложение]", name and f"{name}.",
-                                     body.comment.strip()) if x),
+                                     price_note, body.comment.strip()) if x),
     )
-    save_order(order_id, phone)
+    save_order(order_id, phone, body.tariff_id)
     return {"order_id": order_id}
 
 
@@ -759,7 +806,24 @@ async def order_status(order_id: int, request: Request, phone: str = Depends(cur
         "from": s.get("source") or "",
         "to": s.get("destination") or "",
         "sum": s.get("total_sum") or s.get("sum"),
+        # для экрана «детали поездки»
+        "tariff": tariff_label(order_tariff(order_id) or s.get("tariff_id"))[0],
+        "tariff_car": tariff_label(order_tariff(order_id) or s.get("tariff_id"))[1],
+        "created": iso_time(s.get("start_time")),
+        "source_time": iso_time(s.get("source_time")),
+        "finish_time": iso_time(s.get("finish_time")),
+        "from_point": point(s.get("source_lat"), s.get("source_lon")),
+        "to_point": point(s.get("destination_lat"), s.get("destination_lon")),
     }
+
+
+def tariff_label(tariff_id: Any) -> tuple[str, str]:
+    """(название тарифа, картинка машины) из TARIFF_LABELS."""
+    try:
+        tid = int(tariff_id)
+    except (TypeError, ValueError):
+        return ("", "")
+    return settings.tariff_labels.get(tid, ("", ""))
 
 
 @app.post("/api/orders/{order_id}/cancel")

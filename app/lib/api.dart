@@ -86,6 +86,13 @@ class OrderStatus {
     this.driverPhone = '',
     this.from = '',
     this.to = '',
+    this.tariff = '',
+    this.tariffCar = '',
+    this.created,
+    this.sourceTime,
+    this.finishTime,
+    this.fromPoint,
+    this.toPoint,
   });
   final String stateKind;
   final String car;
@@ -98,6 +105,13 @@ class OrderStatus {
   final String driverPhone;
   final String from;
   final String to;
+  final String tariff;
+  final String tariffCar; // картинка машины тарифа: spark, cobalt, labo, box
+  final DateTime? created;
+  final DateTime? sourceTime;
+  final DateTime? finishTime;
+  final LatLng? fromPoint;
+  final LatLng? toPoint;
 
   bool get closed => stateKind == 'finished' || stateKind == 'aborted';
 }
@@ -217,7 +231,21 @@ class Api {
       driverPhone: (data['driver_phone'] as String?) ?? '',
       from: (data['from'] as String?) ?? '',
       to: (data['to'] as String?) ?? '',
+      tariff: (data['tariff'] as String?) ?? '',
+      tariffCar: (data['tariff_car'] as String?) ?? '',
+      created: DateTime.tryParse((data['created'] as String?) ?? ''),
+      sourceTime: DateTime.tryParse((data['source_time'] as String?) ?? ''),
+      finishTime: DateTime.tryParse((data['finish_time'] as String?) ?? ''),
+      fromPoint: _point(data['from_point']),
+      toPoint: _point(data['to_point']),
     );
+  }
+
+  static LatLng? _point(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final lat = (raw['lat'] as num?)?.toDouble();
+    final lon = (raw['lon'] as num?)?.toDouble();
+    return (lat == null || lon == null) ? null : LatLng(lat, lon);
   }
 
   static Future<int?> activeOrder() async {

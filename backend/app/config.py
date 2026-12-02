@@ -71,6 +71,9 @@ class Settings:
     eskiz_from: str = os.getenv("ESKIZ_FROM", "4546")
 
     # Общий предел запросов с одного адреса в минуту
+    # Расстояние для цены: по прямой × коэффициент извилистости дорог.
+    # ROUTE_FACTOR=0 — пусть Такси-Мастер сам прокладывает маршрут по своей карте.
+    route_factor: float = float(os.getenv("ROUTE_FACTOR", "1.3"))
     ip_limit_per_min: int = int(os.getenv("IP_LIMIT_PER_MIN", "400"))
 
     # Что показывать клиенту про водителя

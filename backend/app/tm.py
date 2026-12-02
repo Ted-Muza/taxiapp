@@ -125,16 +125,22 @@ class TMClient:
 
     async def calc_cost(self, *, tariff_id: int, crew_group_id: int, phone: str,
                         source_time: str, src: tuple[float, float],
-                        dst: tuple[float, float]) -> dict[str, Any]:
-        return await self.post_json("calc_order_cost2", {
+                        dst: tuple[float, float], distance_km: float | None = None) -> dict[str, Any]:
+        """Цена по тарифу. Если [distance_km] задан, Такси-Мастер считает по нашему
+        расстоянию: его собственная прокладка маршрута у нас не настроена и даёт 0 км."""
+        body: dict[str, Any] = {
             "tariff_id": tariff_id,
             "source_time": source_time,
             "source_lat": src[0], "source_lon": src[1],
             "dest_lat": dst[0], "dest_lon": dst[1],
             "phone": phone,
             "crew_group_id": crew_group_id,
-            "analyze_route": True,
-        })
+            "analyze_route": distance_km is None,
+        }
+        if distance_km is not None:
+            body["distance_city"] = round(distance_km, 2)
+            body["distance_country"] = 0
+        return await self.post_json("calc_order_cost2", body)
 
     async def create_order(self, *, tariff_id: int, crew_group_id: int, phone: str,
                            customer: str, source_time: str, addresses: list[dict[str, Any]],
