@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.tm import TMClient  # noqa: E402
+from app.config import settings  # noqa: E402
 
 SECRET = "test-secret"
 calls: list[tuple[str, object]] = []
@@ -179,7 +180,7 @@ def test_sms_requests_are_limited_per_phone(client):
 
 
 def test_ip_limit(client):
-    codes = {client.get("/api/health").status_code for _ in range(125)}
+    codes = {client.get("/api/health").status_code for _ in range(settings.ip_limit_per_min + 5)}
     assert 429 in codes
 
 
@@ -277,7 +278,14 @@ def test_address_search_and_reverse(client):
 
 def test_cars_nearby_only_free_and_close(client):
     r = client.get("/api/cars", params={"lat": 40.8118, "lon": 69.2055}, headers=auth(client))
-    assert r.json() == {"cars": [{"lat": 40.812, "lon": 69.206, "direction": 90}]}
+    cars = r.json()["cars"]
+    assert len(cars) == 1
+    car = cars[0]
+    assert (car["lat"], car["lon"], car["direction"]) == (40.812, 69.206, 90)
+    # ключ машины постоянный, но это не номер экипажа
+    assert len(car["id"]) == 12 and car["id"].isalnum()
+    again = client.get("/api/cars", params={"lat": 40.8118, "lon": 69.2055}, headers=auth(client))
+    assert again.json()["cars"][0]["id"] == car["id"]
 
 
 def test_status_has_driver_name_eta_but_hides_phone(client):

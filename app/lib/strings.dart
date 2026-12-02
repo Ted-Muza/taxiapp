@@ -17,6 +17,7 @@ const Map<String, Map<String, String>> _texts = {
   'landmark': {'uz': "Mo'ljal (ixtiyoriy)", 'ru': 'Ориентир (необязательно)'},
   'from_here': {'uz': 'Shu yerdan', 'ru': 'Отсюда'},
   'to_here': {'uz': 'Shu yerga', 'ru': 'Сюда'},
+  'dst_pin': {'uz': 'Manzil', 'ru': 'Куда'},
   'back': {'uz': 'Orqaga', 'ru': 'Назад'},
   'choose_tariff': {'uz': 'Tarifni tanlang', 'ru': 'Выберите тариф'},
   'no_tariffs': {

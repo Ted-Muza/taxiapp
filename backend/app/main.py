@@ -571,7 +571,7 @@ async def cars(request: Request, lat: float = Query(ge=-90, le=90),
         except TMError:
             return []  # код 100: координат нет ни у одного экипажа
 
-    crews = await cached(request, "crews", 10, load)
+    crews = await cached(request, "crews", 3, load)
     result = []
     for c in crews:
         kind = str(c.get("state_kind") or "")
@@ -579,7 +579,10 @@ async def cars(request: Request, lat: float = Query(ge=-90, le=90),
             continue
         point = (float(c["lat"]), float(c["lon"]))
         if distance_km((lat, lon), point) <= 5:
-            result.append({"lat": point[0], "lon": point[1],
+            # Номер экипажа не отдаём: только неизменный обезличенный ключ,
+            # чтобы приложение плавно вело машину от старой точки к новой.
+            key = hashlib.sha256(f"{settings.jwt_secret}:{c.get('crew_id')}".encode()).hexdigest()[:12]
+            result.append({"id": key, "lat": point[0], "lon": point[1],
                            "direction": c.get("direction") or 0})
     return {"cars": result[:15]}
 

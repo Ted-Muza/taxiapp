@@ -71,7 +71,7 @@ class Settings:
     eskiz_from: str = os.getenv("ESKIZ_FROM", "4546")
 
     # Общий предел запросов с одного адреса в минуту
-    ip_limit_per_min: int = int(os.getenv("IP_LIMIT_PER_MIN", "120"))
+    ip_limit_per_min: int = int(os.getenv("IP_LIMIT_PER_MIN", "400"))
 
     # Что показывать клиенту про водителя
     show_driver_name: bool = os.getenv("SHOW_DRIVER_NAME", "true").lower() == "true"

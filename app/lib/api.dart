@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 
 import 'app_state.dart';
 import 'strings.dart';
+import 'widgets.dart' show CarPos;
 
 class ApiException implements Exception {
   ApiException(this.message, this.status);
@@ -114,6 +116,10 @@ class Api {
     return url;
   }
 
+  /// Одно соединение на всё приложение: не тратим время на новое
+  /// HTTPS-рукопожатие при каждом запросе (машины опрашиваются часто).
+  static final http.Client _http = http.Client();
+
   static Future<Map<String, dynamic>> _send(
     String method,
     String path, {
@@ -129,11 +135,11 @@ class Api {
     http.Response resp;
     try {
       if (method == 'GET') {
-        resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
+        resp = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 20));
       } else if (method == 'DELETE') {
-        resp = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
+        resp = await _http.delete(uri, headers: headers).timeout(const Duration(seconds: 20));
       } else {
-        resp = await http
+        resp = await _http
             .post(uri, headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
             .timeout(const Duration(seconds: 20));
       }
@@ -240,13 +246,22 @@ class Api {
     return (data['title'] as String?) ?? '';
   }
 
-  static Future<List<GeoPoint>> cars(double lat, double lon) async {
+  /// Свободные машины рядом. [CarPos.id] не меняется между запросами,
+  /// поэтому машину можно плавно вести от старой точки к новой.
+  static Future<List<CarPos>> cars(double lat, double lon) async {
     final data = await _send('GET', '/api/cars?lat=$lat&lon=$lon');
     final list = (data['cars'] as List<dynamic>? ?? <dynamic>[]);
-    return list.map((dynamic e) {
-      final m = e as Map<String, dynamic>;
-      return GeoPoint((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble());
-    }).toList();
+    final out = <CarPos>[];
+    for (var i = 0; i < list.length; i++) {
+      final m = list[i] as Map<String, dynamic>;
+      final dir = (m['direction'] as num?)?.toDouble();
+      out.add(CarPos(
+        (m['id'] as String?) ?? '#$i',
+        LatLng((m['lat'] as num).toDouble(), (m['lon'] as num).toDouble()),
+        (dir == null || dir == 0) ? null : dir,
+      ));
+    }
+    return out;
   }
 
   static Future<Me> me() async {

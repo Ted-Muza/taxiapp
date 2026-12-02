@@ -1,14 +1,14 @@
 import 'dart:math' as math;
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 
 import 'app_state.dart';
+import 'strings.dart';
 import 'theme.dart';
 
 const LatLng defaultCenter = LatLng(40.8118, 69.2055); // Бука
@@ -23,17 +23,19 @@ TileLayer mapTiles() =>
 /// Наша карта Узбекистана читается кусками с нашего же сервера (бэкенд, папка maps).
 Future<PmTilesVectorTileProvider>? _mapProvider;
 
-/// Файл карты лежит в Cloudflare R2 (maps.tarvuztaxi.uz), чтобы не грузить офисный интернет.
-/// Если там недоступен — берём копию с нашего сервера.
-const String mapFileUrl = String.fromEnvironment('MAP_URL',
-    defaultValue: 'https://maps.tarvuztaxi.uz/uzbekistan.pmtiles');
+/// Адрес файла карты в Cloudflare R2 задаётся при сборке (--dart-define=MAP_URL=...).
+/// Пока R2 не включён, адрес пустой и карта сразу берётся с нашего сервера,
+/// без лишней попытки на несуществующий адрес (из-за неё карта появлялась позже).
+const String mapFileUrl = String.fromEnvironment('MAP_URL');
 
 Future<PmTilesVectorTileProvider> _openMap() async {
+  final server = '${AppState.instance.serverUrl}/maps/uzbekistan.pmtiles';
+  if (mapFileUrl.isEmpty) return PmTilesVectorTileProvider.fromSource(server);
   try {
-    return await PmTilesVectorTileProvider.fromSource(mapFileUrl);
+    return await PmTilesVectorTileProvider.fromSource(mapFileUrl)
+        .timeout(const Duration(seconds: 6));
   } catch (_) {
-    return PmTilesVectorTileProvider.fromSource(
-        '${AppState.instance.serverUrl}/maps/uzbekistan.pmtiles');
+    return PmTilesVectorTileProvider.fromSource(server);
   }
 }
 
@@ -145,20 +147,14 @@ Marker logoMarker(LatLng point) {
   );
 }
 
-/// Точка назначения — тёмно-зелёный квадрат.
+/// Точка назначения «Manzil»: точка пина стоит ровно на координате.
 Marker destinationMarker(LatLng point) {
   return Marker(
     point: point,
-    width: 22,
-    height: 22,
-    child: Container(
-      decoration: BoxDecoration(
-        color: Brand.rind,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.white, width: 3),
-        boxShadow: softShadow,
-      ),
-    ),
+    width: DestinationPin.width,
+    height: DestinationPin.height * 2 - 10,
+    alignment: Alignment.center,
+    child: const Align(alignment: Alignment.topCenter, child: DestinationPin()),
   );
 }
 
@@ -374,83 +370,223 @@ double bearingDeg(LatLng a, LatLng b) {
 double metersBetween(LatLng a, LatLng b) =>
     const Distance().as(LengthUnit.Meter, a, b);
 
-/// Машина на карте, вид сверху, носом по направлению [heading] (градусы).
+/// Машина на карте: жёлтое такси сверху (assets/car.png), носом по [heading] (градусы).
+/// [size] — длина машины в точках экрана.
 class CarIcon extends StatelessWidget {
-  const CarIcon({super.key, this.heading = 0, this.size = 44, this.color});
+  const CarIcon({super.key, this.heading = 0, this.size = 48});
   final double heading;
   final double size;
-  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     return Transform.rotate(
       angle: heading * math.pi / 180,
-      child: CustomPaint(
-        size: Size(size * 0.5, size),
-        painter: _CarPainter(color ?? const Color(0xFFFFFFFF)),
+      child: Image.asset(
+        'assets/car.png',
+        width: size / 2,
+        height: size,
+        filterQuality: FilterQuality.medium,
+        gaplessPlayback: true,
       ),
     );
   }
 }
 
-class _CarPainter extends CustomPainter {
-  _CarPainter(this.body);
-  final Color body;
+/// Машина, которую надо показать: [id] не меняется между опросами сервера.
+class CarPos {
+  const CarPos(this.id, this.point, [this.direction]);
+  final String id;
+  final LatLng point;
+  final double? direction; // куда смотрит по данным Такси-Мастера, если знает
+}
+
+class _Track {
+  _Track(this.from, this.to, this.headFrom, this.headTo, this.start, this.duration);
+  LatLng from;
+  LatLng to;
+  double headFrom;
+  double headTo;
+  Duration start;
+  Duration duration;
+  Duration lastChange = Duration.zero;
+
+  static const Duration turn = Duration(milliseconds: 700);
+
+  double _t(Duration now, Duration d) {
+    if (d <= Duration.zero) return 1;
+    final v = (now - start).inMicroseconds / d.inMicroseconds;
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  LatLng pos(Duration now) {
+    final v = _t(now, duration);
+    return LatLng(from.latitude + (to.latitude - from.latitude) * v,
+        from.longitude + (to.longitude - from.longitude) * v);
+  }
+
+  double heading(Duration now) {
+    final v = Curves.easeOut.transform(_t(now, turn));
+    final diff = ((headTo - headFrom + 540) % 360) - 180; // кратчайший поворот
+    return (headFrom + diff * v + 360) % 360;
+  }
+
+  bool done(Duration now) => now - start >= (duration > turn ? duration : turn);
+}
+
+/// Слой машин, которые плавно едут между обновлениями с сервера, как в Яндексе.
+/// Перерисовывается только сам слой и только пока какая-то машина в движении.
+class LiveCarsLayer extends StatefulWidget {
+  const LiveCarsLayer({super.key, required this.cars, this.size = 48});
+  final List<CarPos> cars;
+  final double size;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final r = Radius.circular(w * 0.38);
-    final car = RRect.fromRectAndCorners(Rect.fromLTWH(0, 0, w, h),
-        topLeft: r, topRight: r, bottomLeft: Radius.circular(w * 0.28),
-        bottomRight: Radius.circular(w * 0.28));
-    // тень
-    canvas.drawRRect(car.shift(Offset(0, h * 0.04)),
-        Paint()..color = const Color(0x55000000)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
-    // кузов
-    canvas.drawRRect(car, Paint()..color = body);
-    canvas.drawRRect(car, Paint()
-      ..color = const Color(0x33000000)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1);
-    final glass = Paint()..color = const Color(0xFF2B3A44);
-    // лобовое стекло
-    final front = ui.Path()
-      ..moveTo(w * 0.14, h * 0.30)
-      ..quadraticBezierTo(w * 0.5, h * 0.22, w * 0.86, h * 0.30)
-      ..lineTo(w * 0.78, h * 0.42)
-      ..quadraticBezierTo(w * 0.5, h * 0.38, w * 0.22, h * 0.42)
-      ..close();
-    canvas.drawPath(front, glass);
-    // крыша
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.2, h * 0.44, w * 0.6, h * 0.26),
-            Radius.circular(w * 0.12)),
-        Paint()..color = Color.lerp(body, const Color(0xFF000000), 0.06)!);
-    // заднее стекло
-    final rear = ui.Path()
-      ..moveTo(w * 0.22, h * 0.73)
-      ..quadraticBezierTo(w * 0.5, h * 0.71, w * 0.78, h * 0.73)
-      ..lineTo(w * 0.84, h * 0.84)
-      ..quadraticBezierTo(w * 0.5, h * 0.88, w * 0.16, h * 0.84)
-      ..close();
-    canvas.drawPath(rear, glass);
-    // фары и шашка такси
-    final light = Paint()..color = const Color(0xFFFFE9A8);
-    canvas.drawOval(Rect.fromLTWH(w * 0.1, h * 0.02, w * 0.22, h * 0.06), light);
-    canvas.drawOval(Rect.fromLTWH(w * 0.68, h * 0.02, w * 0.22, h * 0.06), light);
-    final stop = Paint()..color = const Color(0xFFE8194B);
-    canvas.drawRect(Rect.fromLTWH(w * 0.1, h * 0.95, w * 0.2, h * 0.03), stop);
-    canvas.drawRect(Rect.fromLTWH(w * 0.7, h * 0.95, w * 0.2, h * 0.03), stop);
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.34, h * 0.53, w * 0.32, h * 0.08),
-            Radius.circular(w * 0.04)),
-        Paint()..color = const Color(0xFF1FA94C));
+  State<LiveCarsLayer> createState() => _LiveCarsLayerState();
+}
+
+class _LiveCarsLayerState extends State<LiveCarsLayer> with SingleTickerProviderStateMixin {
+  final Stopwatch _clock = Stopwatch()..start();
+  final Map<String, _Track> _tracks = <String, _Track>{};
+  late final Ticker _ticker = createTicker((_) => _onTick());
+
+  Duration get _now => _clock.elapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
   }
 
   @override
-  bool shouldRepaint(_CarPainter old) => old.body != body;
+  void didUpdateWidget(LiveCarsLayer old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.cars, widget.cars)) _sync();
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    final now = _now;
+    final seen = <String>{};
+    for (final c in widget.cars) {
+      seen.add(c.id);
+      final tr = _tracks[c.id];
+      if (tr == null) {
+        final h = c.direction ?? ((c.point.latitude * 1e5 + c.point.longitude * 1e5).abs() % 360);
+        _tracks[c.id] = _Track(c.point, c.point, h, h, now, Duration.zero)..lastChange = now;
+        continue;
+      }
+      final cur = tr.pos(now);
+      final curHead = tr.heading(now);
+      final dist = metersBetween(tr.to, c.point);
+      if (dist < 2) continue; // стоит: не дёргаем
+      if (dist > 1500) {
+        // скачок (пропала связь): ставим сразу
+        _tracks[c.id] = _Track(c.point, c.point, curHead, curHead, now, Duration.zero)
+          ..lastChange = now;
+        continue;
+      }
+      // Едем столько же времени, сколько прошло с прошлого сдвига машины:
+      // так скорость на экране похожа на настоящую и машина не замирает.
+      var d = now - tr.lastChange;
+      if (d < const Duration(seconds: 3)) d = const Duration(seconds: 3);
+      if (d > const Duration(seconds: 12)) d = const Duration(seconds: 12);
+      final head = dist > 6 ? bearingDeg(cur, c.point) : (c.direction ?? curHead);
+      _tracks[c.id] = _Track(cur, c.point, curHead, head, now, d)..lastChange = now;
+    }
+    _tracks.removeWhere((id, _) => !seen.contains(id));
+    if (!_ticker.isActive && _tracks.values.any((t) => !t.done(now))) _ticker.start();
+  }
+
+  void _onTick() {
+    final now = _now;
+    if (_tracks.values.every((t) => t.done(now))) _ticker.stop();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = _now;
+    final s = widget.size;
+    return MarkerLayer(markers: <Marker>[
+      for (final e in _tracks.entries)
+        Marker(
+          key: ValueKey<String>(e.key),
+          point: e.value.pos(now),
+          width: s,
+          height: s,
+          child: IgnorePointer(child: Center(child: CarIcon(heading: e.value.heading(now), size: s))),
+        ),
+    ]);
+  }
+}
+
+/// Точка «Куда»: тёмная плашка с флажком и словом «Manzil», ножка и точка.
+/// Точка внизу стоит ровно на координате.
+class DestinationPin extends StatelessWidget {
+  const DestinationPin({super.key});
+
+  static const double height = 58;
+  static const double width = 160;
+  static const Color _ink = Color(0xFF1E2228);
+  static const Color _red = Color(0xFFE8263D);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 34,
+            padding: const EdgeInsets.only(left: 6, right: 14),
+            decoration: BoxDecoration(
+              color: _ink,
+              borderRadius: BorderRadius.circular(17),
+              boxShadow: softShadow,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(color: _red, shape: BoxShape.circle),
+                  child: const Icon(Icons.flag_rounded, size: 15, color: Colors.white),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  t('dst_pin'),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(width: 3, height: 14, color: _ink),
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(
+              color: _red,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Зелёные круги, которые расходятся от точки подачи, пока ищем машину.

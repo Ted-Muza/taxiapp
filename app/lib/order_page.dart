@@ -23,7 +23,7 @@ class OrderPage extends StatefulWidget {
   State<OrderPage> createState() => _OrderPageState();
 }
 
-class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMixin {
+class _OrderPageState extends State<OrderPage> {
   final MapController _map = MapController();
   Timer? _timer;
   OrderStatus? _status;
@@ -31,44 +31,7 @@ class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMix
   bool _busy = false;
   bool _movedToCar = false;
 
-  // Машина плавно едет от прошлой точки к новой, пока ждём следующую.
   static const Duration _poll = Duration(seconds: 4);
-  late final AnimationController _carAnim =
-      AnimationController(vsync: this, duration: _poll);
-  LatLng? _carFrom;
-  LatLng? _carTo;
-  double _heading = 0;
-
-  LatLng? get _carNow {
-    final from = _carFrom;
-    final to = _carTo;
-    if (from == null || to == null) return to;
-    final v = Curves.linear.transform(_carAnim.value);
-    return LatLng(from.latitude + (to.latitude - from.latitude) * v,
-        from.longitude + (to.longitude - from.longitude) * v);
-  }
-
-  void _moveCar(LatLng next) {
-    final now = _carNow;
-    if (now == null) {
-      _carFrom = next;
-      _carTo = next;
-      return;
-    }
-    final last = _carTo!;
-    if (metersBetween(last, next) < 3) return; // стоит на месте: не дёргаем
-    if (metersBetween(last, next) > 1500) {
-      // скачок (потеря связи): ставим сразу
-      _carFrom = next;
-      _carTo = next;
-      _carAnim.value = 1;
-      return;
-    }
-    _heading = bearingDeg(last, next);
-    _carFrom = now;
-    _carTo = next;
-    _carAnim.forward(from: 0);
-  }
 
   int _rating = 0;
   bool _reviewSent = false;
@@ -90,7 +53,6 @@ class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMix
   @override
   void dispose() {
     _timer?.cancel();
-    _carAnim.dispose();
     _reviewText.dispose();
     super.dispose();
   }
@@ -105,7 +67,6 @@ class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMix
       });
       final lat = status.crewLat;
       final lon = status.crewLon;
-      if (lat != null && lon != null) _moveCar(LatLng(lat, lon));
       if (lat != null && lon != null && !_movedToCar) {
         _movedToCar = true;
         _map.move(LatLng(lat, lon), 15);
@@ -237,19 +198,9 @@ class _OrderPageState extends State<OrderPage> with SingleTickerProviderStateMix
                       logoMarker(_pickup),
                     ]),
                     if (crewLat != null && crewLon != null)
-                      AnimatedBuilder(
-                        animation: _carAnim,
-                        builder: (context, _) {
-                          final car = _carNow ?? LatLng(crewLat, crewLon);
-                          return MarkerLayer(markers: [
-                            Marker(
-                              point: car,
-                              width: 56,
-                              height: 56,
-                              child: Center(child: CarIcon(heading: _heading, size: 48)),
-                            ),
-                          ]);
-                        },
+                      LiveCarsLayer(
+                        cars: <CarPos>[CarPos('crew', LatLng(crewLat, crewLon))],
+                        size: 54,
                       ),
                   ],
                 ),

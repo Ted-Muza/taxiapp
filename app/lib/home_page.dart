@@ -39,8 +39,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   String _addr = ''; // адрес под меткой, если Такси-Мастер его знает
   Timer? _addrTimer;
+  int _addrNo = 0;
   Timer? _carsTimer;
-  List<_Car> _cars = <_Car>[];
+  List<CarPos> _cars = <CarPos>[];
+  bool _carsLoading = false;
+  bool _paused = false; // приложение свёрнуто — машины не опрашиваем
 
   /// Клиент начал выбирать маршрут, но не заказал: через 5 минут тишины
   /// возвращаемся на главный экран.
@@ -54,7 +57,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadProfile();
-    _carsTimer = Timer.periodic(const Duration(seconds: 15), (_) => _loadCars());
+    _carsTimer = Timer.periodic(const Duration(seconds: 4), (_) => _loadCars());
   }
 
   @override
@@ -93,31 +96,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadCars() async {
-    if (_step != _Step.pickSrc || !mounted) return;
+    if (_step != _Step.pickSrc || !mounted || _paused || _carsLoading) return;
+    _carsLoading = true;
     try {
       final c = _map.camera.center;
-      final fresh = await Api.cars(c.latitude, c.longitude);
-      // Направление считаем по тому, куда машина сдвинулась с прошлого раза.
-      final cars = <_Car>[];
-      for (final g in fresh) {
-        final p = LatLng(g.lat, g.lon);
-        _Car? prev;
-        var best = 300.0;
-        for (final o in _cars) {
-          final d = metersBetween(o.point, p);
-          if (d < best) {
-            best = d;
-            prev = o;
-          }
-        }
-        final heading = prev == null
-            ? ((g.lat * 1e5 + g.lon * 1e5).abs() % 360) // примерно, пока не поехала
-            : (best > 5 ? bearingDeg(prev.point, p) : prev.heading);
-        cars.add(_Car(p, heading));
-      }
+      final cars = await Api.cars(c.latitude, c.longitude);
       if (mounted) setState(() => _cars = cars);
     } catch (_) {
       // машины на карте — украшение, без них экран работает
+    } finally {
+      _carsLoading = false;
     }
   }
 
@@ -148,13 +136,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_step == _Step.choose) return;
     _addrTimer?.cancel();
     _addrTimer = Timer(const Duration(milliseconds: 700), () async {
+      final no = ++_addrNo; // старый ответ не должен затереть новый адрес
+      String title = '';
       try {
         final c = _map.camera.center;
-        final title = await Api.reverse(c.latitude, c.longitude);
-        if (mounted) setState(() => _addr = title);
+        title = await Api.reverse(c.latitude, c.longitude);
       } catch (_) {
-        if (mounted) setState(() => _addr = '');
+        // без адреса работаем по координатам
       }
+      if (mounted && no == _addrNo && title != _addr) setState(() => _addr = title);
     });
   }
 
@@ -292,6 +282,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// В фоне таймер может не сработать: проверяем при возвращении в приложение.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _paused = state != AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) _loadCars();
     if (state == AppLifecycleState.resumed &&
         _step != _Step.pickSrc &&
         DateTime.now().difference(_lastTouch) >= _idleLimit) {
@@ -374,16 +366,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final dst = _dst;
     if (dst != null) markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
     if (src != null) markers.add(logoMarker(LatLng(src.lat, src.lon)));
-    if (_step == _Step.pickSrc) {
-      for (final c in _cars) {
-        markers.add(Marker(
-          point: c.point,
-          width: 40,
-          height: 40,
-          child: Center(child: CarIcon(heading: c.heading, size: 34)),
-        ));
-      }
-    }
     return markers;
   }
 
@@ -427,6 +409,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                   children: [
                     const BaseMap(),
+                    if (_step == _Step.pickSrc) LiveCarsLayer(cars: _cars),
                     MarkerLayer(markers: _markers()),
                   ],
                 ),
@@ -439,16 +422,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                   ),
                 if (_step == _Step.pickDst)
+                  // точка пина «Manzil» стоит ровно в центре карты
                   IgnorePointer(
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: Brand.rind,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.white, width: 3),
-                        boxShadow: softShadow,
-                      ),
+                    child: Transform.translate(
+                      offset: const Offset(0, -(DestinationPin.height / 2 - 5)),
+                      child: const DestinationPin(),
                     ),
                   ),
                 Positioned(
@@ -739,11 +717,4 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ),
     ];
   }
-}
-
-
-class _Car {
-  _Car(this.point, this.heading);
-  final LatLng point;
-  final double heading;
 }

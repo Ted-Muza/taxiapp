@@ -32,10 +32,14 @@ class _MapPickPageState extends State<MapPickPage> {
     super.dispose();
   }
 
+  int _addrNo = 0;
+
   void _schedule() {
     _addrTimer?.cancel();
-    setState(() => _loading = true);
+    // Пока карту тянут, перерисовываем экран один раз, а не на каждом кадре.
+    if (!_loading) setState(() => _loading = true);
     _addrTimer = Timer(const Duration(milliseconds: 600), () async {
+      final no = ++_addrNo;
       final c = _map.camera.center;
       String title = '';
       try {
@@ -43,7 +47,7 @@ class _MapPickPageState extends State<MapPickPage> {
       } catch (_) {
         // адрес не обязателен: точку отправим координатами
       }
-      if (mounted) {
+      if (mounted && no == _addrNo) {
         setState(() {
           _addr = title;
           _loading = false;
