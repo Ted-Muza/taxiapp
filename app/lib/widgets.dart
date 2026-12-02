@@ -23,10 +23,22 @@ TileLayer mapTiles() =>
 /// Наша карта Узбекистана читается кусками с нашего же сервера (бэкенд, папка maps).
 Future<PmTilesVectorTileProvider>? _mapProvider;
 
+/// Файл карты лежит в Cloudflare R2 (maps.tarvuztaxi.uz), чтобы не грузить офисный интернет.
+/// Если там недоступен — берём копию с нашего сервера.
+const String mapFileUrl = String.fromEnvironment('MAP_URL',
+    defaultValue: 'https://maps.tarvuztaxi.uz/uzbekistan.pmtiles');
+
+Future<PmTilesVectorTileProvider> _openMap() async {
+  try {
+    return await PmTilesVectorTileProvider.fromSource(mapFileUrl);
+  } catch (_) {
+    return PmTilesVectorTileProvider.fromSource(
+        '${AppState.instance.serverUrl}/maps/uzbekistan.pmtiles');
+  }
+}
+
 Future<PmTilesVectorTileProvider> _loadMap() {
-  return _mapProvider ??= PmTilesVectorTileProvider.fromSource(
-          '${AppState.instance.serverUrl}/maps/uzbekistan.pmtiles')
-      .catchError((Object e) {
+  return _mapProvider ??= _openMap().catchError((Object e) {
     _mapProvider = null; // в следующий раз попробуем снова
     throw e;
   });
