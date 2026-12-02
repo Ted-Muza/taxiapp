@@ -356,6 +356,57 @@ class BrandWordmark extends StatelessWidget {
   }
 }
 
+/// Плавный «перелёт» карты к точке, как в Яндексе: центр и масштаб меняются
+/// вместе; если лететь далеко, карта на полпути немного отдаляется.
+/// Создаётся в State с TickerProviderStateMixin, [dispose] — в его dispose.
+class MapFlyer {
+  MapFlyer(this.map, this.vsync);
+  final MapController map;
+  final TickerProvider vsync;
+  AnimationController? _ctrl;
+
+  /// true — долетели; false — перебили (клиент взялся за карту или новый перелёт).
+  Future<bool> flyTo(LatLng dest, double zoom) async {
+    _ctrl?.dispose();
+    final cam = map.camera;
+    final start = cam.center;
+    final z0 = cam.zoom;
+    final meters = metersBetween(start, dest);
+    if (meters < 1 && (z0 - zoom).abs() < 0.01) return true;
+    // 0,5 с рядом, до 1,2 с на другой конец города
+    final ms = (500 + meters / 20).clamp(500, 1200).round();
+    // далеко — на середине пути отдаляемся, чтобы было видно, куда летим
+    final dip = meters > 1500 ? (math.log(meters / 1500) / math.ln2).clamp(0.0, 3.0) : 0.0;
+    final ctrl = AnimationController(vsync: vsync, duration: Duration(milliseconds: ms));
+    _ctrl = ctrl;
+    final curve = CurvedAnimation(parent: ctrl, curve: Curves.easeInOutCubic);
+    curve.addListener(() {
+      final v = curve.value;
+      final lat = start.latitude + (dest.latitude - start.latitude) * v;
+      final lon = start.longitude + (dest.longitude - start.longitude) * v;
+      final z = z0 + (zoom - z0) * v - dip * math.sin(math.pi * v);
+      map.move(LatLng(lat, lon), z);
+    });
+    try {
+      await ctrl.forward().orCancel;
+      return true;
+    } on TickerCanceled {
+      return false; // перебили новым перелётом или экран закрыли
+    }
+  }
+
+  /// Клиент сам тронул карту — сразу отдаём её ему.
+  void stop() {
+    final c = _ctrl;
+    if (c != null && c.isAnimating) c.stop();
+  }
+
+  void dispose() {
+    _ctrl?.dispose();
+    _ctrl = null;
+  }
+}
+
 /// Направление движения в градусах (0 — на север, по часовой) от точки [a] к [b].
 double bearingDeg(LatLng a, LatLng b) {
   final lat1 = a.latitude * math.pi / 180;

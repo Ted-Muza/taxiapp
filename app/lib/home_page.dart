@@ -24,8 +24,11 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+class _HomePageState extends State<HomePage>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final MapController _map = MapController();
+  late final MapFlyer _flyer = MapFlyer(_map, this);
+  bool _draggedSinceLocate = false;
   final TextEditingController _landmark = TextEditingController();
 
   _Step _step = _Step.pickSrc;
@@ -65,6 +68,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _addrTimer?.cancel();
     _carsTimer?.cancel();
     _idleTimer?.cancel();
+    _flyer.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _landmark.dispose();
     super.dispose();
@@ -121,10 +125,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           permission == LocationPermission.deniedForever) {
         return;
       }
+      _draggedSinceLocate = false;
+      // Сначала сразу летим к последней известной точке, потом уточняем по GPS:
+      // кнопка отвечает мгновенно, даже пока спутники ищутся.
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && mounted && _step == _Step.pickSrc) {
+        if (!await _flyer.flyTo(LatLng(last.latitude, last.longitude), 16)) return;
+      }
       final pos = await Geolocator.getCurrentPosition()
           .timeout(const Duration(seconds: 10));
-      if (!mounted || _step != _Step.pickSrc) return;
-      _map.move(LatLng(pos.latitude, pos.longitude), 16);
+      // клиент пока сам подвинул карту — не утаскиваем её обратно
+      if (!mounted || _step != _Step.pickSrc || _draggedSinceLocate) return;
+      if (!await _flyer.flyTo(LatLng(pos.latitude, pos.longitude), 16)) return;
+      if (!mounted) return;
       _scheduleAddress();
       _loadCars();
     } catch (_) {
@@ -379,7 +392,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!didPop && !_busy) _back();
       },
       child: Listener(
-        onPointerDown: (_) => _touch(),
+        onPointerDown: (_) {
+          _flyer.stop();
+          _touch();
+        },
         child: _scaffold(picking),
       ),
     );
@@ -404,7 +420,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       _loadCars();
                     },
                     onPositionChanged: (camera, hasGesture) {
-                      if (hasGesture) _scheduleAddress();
+                      if (hasGesture) {
+                        _draggedSinceLocate = true;
+                        _scheduleAddress();
+                      }
                     },
                   ),
                   children: [
