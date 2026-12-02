@@ -190,7 +190,11 @@ class _OrderPageState extends State<OrderPage> {
               children: [
                 FlutterMap(
                   mapController: _map,
-                  options: MapOptions(initialCenter: _pickup, initialZoom: 15),
+                  options: MapOptions(
+                    initialCenter: _pickup,
+                    initialZoom: 15,
+                    interactionOptions: noRotate,
+                  ),
                   children: [
                     const BaseMap(),
                     MarkerLayer(markers: [

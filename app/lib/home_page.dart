@@ -377,8 +377,11 @@ class _HomePageState extends State<HomePage>
     final markers = <Marker>[];
     final src = _src;
     final dst = _dst;
-    if (dst != null) markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
-    if (src != null) markers.add(logoMarker(LatLng(src.lat, src.lon)));
+    // пока выбираем «куда», пин стоит в центре экрана — второй не рисуем
+    if (dst != null && _step == _Step.choose) {
+      markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
+    }
+    if (src != null && _step != _Step.pickSrc) markers.add(logoMarker(LatLng(src.lat, src.lon)));
     return markers;
   }
 
@@ -412,6 +415,7 @@ class _HomePageState extends State<HomePage>
                 FlutterMap(
                   mapController: _map,
                   options: MapOptions(
+                    interactionOptions: noRotate,
                     initialCenter: defaultCenter,
                     initialZoom: 15,
                     onMapReady: () {

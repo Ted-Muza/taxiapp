@@ -83,6 +83,11 @@ final List<BoxShadow> softShadow = <BoxShadow>[
   ),
 ];
 
+/// Карту не крутим двумя пальцами: север всегда сверху, пины стоят прямо,
+/// машины смотрят туда, куда едут.
+const InteractionOptions noRotate =
+    InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate);
+
 /// Знак Tarvuz в белом круге — так требует брендбук на пёстром фоне.
 class LogoBadge extends StatelessWidget {
   const LogoBadge({super.key, this.size = 40, this.shadow = false});
@@ -143,6 +148,7 @@ Marker logoMarker(LatLng point) {
     width: LogoPin.width,
     height: LogoPin.height * 2 - 10,
     alignment: Alignment.center,
+    rotate: true,
     child: const Align(alignment: Alignment.topCenter, child: LogoPin()),
   );
 }
@@ -154,6 +160,7 @@ Marker destinationMarker(LatLng point) {
     width: DestinationPin.width,
     height: DestinationPin.height * 2 - 10,
     alignment: Alignment.center,
+    rotate: true,
     child: const Align(alignment: Alignment.topCenter, child: DestinationPin()),
   );
 }

@@ -76,6 +76,7 @@ class _MapPickPageState extends State<MapPickPage> {
                 FlutterMap(
                   mapController: _map,
                   options: MapOptions(
+                    interactionOptions: noRotate,
                     initialCenter: widget.start ?? defaultCenter,
                     initialZoom: 16,
                     onMapReady: _schedule,
