@@ -28,7 +28,7 @@ async def _eskiz_login(http: httpx.AsyncClient) -> str:
                         data={"email": settings.eskiz_email,
                               "password": settings.eskiz_password})
     if r.status_code != 200:
-        raise SmsError(f"Eskiz: вход не удался ({r.status_code})")
+        raise SmsError(f"Eskiz: вход не удался ({r.status_code}): {r.text[:300]}")
     token = r.json()["data"]["token"]
     _eskiz_token = (token, time.monotonic() + 20 * 24 * 3600)
     return token
@@ -47,7 +47,7 @@ async def _send_eskiz(phone: str, text: str) -> None:
                 _eskiz_token = ("", 0.0)  # токен устарел — берём новый
                 continue
             if r.status_code != 200:
-                raise SmsError(f"Eskiz: СМС не отправлено ({r.status_code})")
+                raise SmsError(f"Eskiz: СМС не отправлено ({r.status_code}): {r.text[:300]}")
             return
 
 

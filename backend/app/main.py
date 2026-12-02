@@ -4,6 +4,7 @@
 и в телефон не попадает.
 """
 import hashlib
+import logging
 import hmac
 import json
 import math
@@ -114,6 +115,8 @@ async def lifespan(app: FastAPI):
     yield
     await app.state.tm.close()
 
+
+log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Tarvuz Taxi backend", lifespan=lifespan)
 
@@ -237,6 +240,7 @@ async def login_start(body: LoginStartIn, request: Request, client: TMClient = D
     try:
         await sms.send_code(client, phone, code)
     except sms.SmsError as exc:
+        log.warning("СМС на %s***%s не ушла: %s", phone[:5], phone[-2:], exc)
         raise HTTPException(status_code=502, detail="Не удалось отправить СМС") from exc
     _codes[phone] = (code_hash(phone, code), time.monotonic() + CODE_TTL_SEC, CODE_ATTEMPTS)
     return {"method": "sms", "ttl": CODE_TTL_SEC}
