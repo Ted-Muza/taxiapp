@@ -389,3 +389,15 @@ def test_saved_address_has_own_name(client):
     }).json()["items"]
     mine = [i for i in items if i["title"] == "Bo'ka, Navoiy 5"]
     assert mine and mine[0]["name"] == "Onamning uyi"
+
+
+def test_delete_account_and_pages(client):
+    head = auth(client)
+    client.post("/api/me/addresses", headers=head,
+                json={"kind": "home", "title": "Uy", "lat": 1, "lon": 1})
+    assert client.delete("/api/me", headers=head).json() == {"ok": True}
+    assert client.get("/api/me/addresses", headers=head).json()["items"] == []
+    assert client.delete("/api/me").status_code in (401, 403)
+    for path in ("/privacy", "/delete-account"):
+        r = client.get(path)
+        assert r.status_code == 200 and "Tarvuz" in r.text

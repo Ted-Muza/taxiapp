@@ -38,6 +38,45 @@ jobs:
           sed -i 's#android:label="taxi_client"#android:label="Tarvuz Taxi"#' "$MANIFEST"
           cat "$MANIFEST"
 
+      # Play Market: постоянный идентификатор, свежий Android API, подпись ключом загрузки.
+      - name: Play Market settings
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/upload-keystore.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=upload\nstoreFile=upload-keystore.jks\n' \
+              "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > android/key.properties
+          else
+            echo "::warning::Нет секретов ANDROID_KEYSTORE_*: сборка подписана тестовым ключом и в Play Market не подойдёт"
+          fi
+          python3 - <<'PY'
+          import os, re
+          p = "android/app/build.gradle.kts"
+          s = open(p).read()
+          s = re.sub(r'applicationId = "[^"]+"', 'applicationId = "uz.tarvuztaxi.app"', s)
+          s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+          s = s.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 36")
+          if os.path.exists("android/key.properties"):
+              s = "import java.util.Properties\nimport java.io.FileInputStream\n\n" + s
+              s = s.replace("android {", """val keyProps = Properties().apply { load(FileInputStream(rootProject.file("key.properties"))) }
+
+          android {
+              signingConfigs {
+                  create("release") {
+                      keyAlias = keyProps["keyAlias"] as String
+                      keyPassword = keyProps["keyPassword"] as String
+                      storeFile = file(keyProps["storeFile"] as String)
+                      storePassword = keyProps["storePassword"] as String
+                  }
+              }""", 1)
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                            'signingConfig = signingConfigs.getByName("release")')
+          open(p, "w").write(s)
+          PY
+          grep -n "applicationId\|Sdk\|signingConfig" android/app/build.gradle.kts
+
       - run: flutter pub get
 
       - name: Launcher icon
@@ -62,7 +101,15 @@ jobs:
           if [ $status -ne 0 ]; then grep -E "Error|error:|FAILURE|What went wrong" -A2 build.txt | head -n 12 | while read -r line; do echo "::error::$line"; done; fi
           exit $status
 
+      - name: Build AAB for Play Market
+        run: flutter build appbundle --release --dart-define=API_URL=${{ vars.API_URL || 'https://mmm.tarvuztaxi.uz' }}
+
       - uses: actions/upload-artifact@v4
         with:
           name: taksi-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-market-aab
+          path: app/build/app/outputs/bundle/release/app-release.aab

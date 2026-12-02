@@ -150,6 +150,9 @@ const Map<String, Map<String, String>> _texts = {
   'addr_name': {'uz': 'Manzil nomi', 'ru': 'Название адреса'},
   'addr_name_hint': {'uz': 'Masalan: Onamning uyi', 'ru': 'Например: Дом мамы'},
   'addr_name_need': {'uz': 'Nomini yozing', 'ru': 'Напишите название'},
+  'delete_account': {'uz': "Hisobni o'chirish", 'ru': 'Удалить аккаунт'},
+  'delete_account_q': {'uz': "Hisob o'chirilsinmi?", 'ru': 'Удалить аккаунт?'},
+  'delete_account_note': {'uz': "Ismingiz, saqlangan manzillar va buyurtmalar ro'yxati o'chiriladi. Buni qaytarib bo'lmaydi.", 'ru': 'Будут удалены ваше имя, сохранённые адреса и список заказов. Это нельзя отменить.'},
   'err_network': {
     'uz': "Server bilan aloqa yo'q",
     'ru': 'Нет связи с сервером',

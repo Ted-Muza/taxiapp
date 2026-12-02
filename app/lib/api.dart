@@ -331,4 +331,9 @@ class Api {
     }
     return Info(support, _items(data['promos']), _items(data['news']));
   }
+
+  /// Удаляет данные клиента на сервере (требование Google Play).
+  static Future<void> deleteAccount() async {
+    await _send('DELETE', '/api/me');
+  }
 }

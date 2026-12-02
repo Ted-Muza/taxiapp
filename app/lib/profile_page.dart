@@ -12,7 +12,7 @@ import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '0.9.1';
+const String appVersion = '1.0.0';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {
@@ -648,6 +648,36 @@ class _SettingsPageState extends State<SettingsPage> {
         MaterialPageRoute<void>(builder: (_) => const LoginPage()), (_) => false);
   }
 
+  Future<void> _deleteAccount() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Brand.card,
+        title: Text(t('delete_account_q'), style: unb(17)),
+        content: Text(t('delete_account_note'), style: man(14, height: 1.45)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(t('no'))),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(t('delete_account'), style: man(14, color: Brand.danger))),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await Api.deleteAccount();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e is ApiException ? e.message : t('err_network'))));
+      return;
+    }
+    await AppState.instance.logout();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(builder: (_) => const LoginPage()), (_) => false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppState.instance;
@@ -703,6 +733,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: Brand.danger,
                 trailing: const SizedBox.shrink(),
                 onTap: _logout),
+            MenuRow(
+                icon: Icons.delete_forever_outlined,
+                title: t('delete_account'),
+                color: Brand.danger,
+                trailing: const SizedBox.shrink(),
+                onTap: _deleteAccount),
           ]),
         ],
       ),

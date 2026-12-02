@@ -19,7 +19,7 @@ from typing import Any
 
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -130,7 +130,7 @@ app.mount("/maps", StaticFiles(directory=str(_maps_dir)), name="maps")
 @app.middleware("http")
 async def ip_limit(request: Request, call_next):
     """Общий предел на адрес: приложение столько не шлёт, а перебор и боты упираются."""
-    if request.url.path.startswith("/maps/"):
+    if request.url.path.startswith("/maps/") or request.url.path in ("/privacy", "/delete-account"):
         return await call_next(request)  # карта читается кусками, много мелких запросов
     try:
         rate_limit("ip:" + client_ip(request), settings.ip_limit_per_min, 60)
@@ -386,6 +386,84 @@ async def delete_address(address_id: int, phone: str = Depends(current_phone)):
         conn.execute("DELETE FROM saved_addresses WHERE id = ? AND phone = ?",
                      (address_id, phone))
     return {"items": saved_list(phone)}
+
+
+# ---------- удаление аккаунта (требование Google Play) ----------
+
+
+@app.delete("/api/me")
+async def delete_me(phone: str = Depends(current_phone)):
+    """Стирает всё, что приложение хранит о клиенте: имя, адреса, список его заказов.
+    Сами поездки остаются в Такси-Мастере (это журнал диспетчерской, его ведёт фирма)."""
+    with db() as conn:
+        conn.execute("DELETE FROM saved_addresses WHERE phone = ?", (phone,))
+        conn.execute("DELETE FROM clients WHERE phone = ?", (phone,))
+        conn.execute("DELETE FROM orders WHERE phone = ?", (phone,))
+    return {"ok": True}
+
+
+_PAGE = """<!doctype html><html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px;
+line-height:1.55;color:#101413;background:#FBFAF6}}h1{{color:#0A4F3C}}h2{{color:#0A4F3C;
+margin-top:28px}}.r{{color:#E8194B}}hr{{border:0;border-top:1px solid #E6EAE6;margin:32px 0}}</style>
+</head><body>{body}</body></html>"""
+
+
+def _support_line() -> str:
+    sup = load_content()["support"]
+    parts = [f"telefon: {sup.get('phone') or '1057'}"]
+    if sup.get("telegram"):
+        parts.append(f"Telegram: {sup['telegram']}")
+    return ", ".join(parts)
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+async def privacy():
+    contact = _support_line()
+    body = f"""
+<h1>Tarvuz <span class="r">Taxi</span> — maxfiylik siyosati</h1>
+<p>Ushbu hujjat Tarvuz Taxi mobil ilovasi qanday ma'lumotlarni yig'ishi va ulardan qanday foydalanishini tushuntiradi.</p>
+<h2>Qanday ma'lumotlar yig'iladi</h2>
+<ul><li><b>Ism va telefon raqami</b> — kirish va buyurtmani haydovchiga yetkazish uchun.</li>
+<li><b>Joylashuv</b> — ilova ochiq bo'lganda, olib ketish manzilini aniqlash uchun. Orqa fonda joylashuv olinmaydi.</li>
+<li><b>Manzillar va buyurtmalar tarixi</b> — siz kiritgan manzillar, saqlangan manzillar (uy, ish, sevimli), buyurtmalar.</li>
+<li><b>Izoh va baholar</b> — buyurtmaga yozgan izohingiz va haydovchiga bergan bahoingiz.</li></ul>
+<h2>Ma'lumotlardan foydalanish</h2>
+<p>Ma'lumotlar faqat taksi buyurtmasini bajarish uchun ishlatiladi: dispetcherlik tizimiga (Taxi Master) va buyurtmani olgan haydovchiga uzatiladi.
+Reklama uchun ishlatilmaydi, uchinchi shaxslarga sotilmaydi. Kirish uchun SMS kod SMS-provayder orqali yuboriladi.</p>
+<h2>Saqlash va himoya</h2>
+<p>Ma'lumotlar bizning serverimizda saqlanadi va internet orqali faqat shifrlangan (HTTPS) ulanishda uzatiladi.</p>
+<h2>Hisobni o'chirish</h2>
+<p>Ilovada: Profil → Sozlamalar → «Hisobni o'chirish». Yoki <a href="/delete-account">bu sahifadagi</a> yo'l bilan murojaat qiling.</p>
+<h2>Aloqa</h2><p>{contact}</p>
+<hr>
+<h1>Tarvuz <span class="r">Taxi</span> — политика конфиденциальности</h1>
+<p><b>Что собираем:</b> имя и номер телефона (вход и передача заказа водителю); местоположение, пока приложение открыто
+(чтобы определить адрес подачи, в фоне не собирается); адреса, сохранённые адреса и историю заказов; комментарии и оценки.</p>
+<p><b>Зачем:</b> только для выполнения заказа такси — данные передаются в диспетчерскую систему (Taxi Master) и водителю,
+принявшему заказ. Для рекламы не используются и третьим лицам не продаются. Код входа отправляется через СМС-провайдера.</p>
+<p><b>Хранение:</b> на нашем сервере, передача только по защищённому соединению (HTTPS).</p>
+<p><b>Удаление аккаунта:</b> в приложении Профиль → Настройки → «Удалить аккаунт» или по ссылке <a href="/delete-account">/delete-account</a>.</p>
+<p><b>Связь:</b> {contact}</p>"""
+    return _PAGE.format(title="Tarvuz Taxi — maxfiylik siyosati", body=body)
+
+
+@app.get("/delete-account", response_class=HTMLResponse)
+async def delete_account_page():
+    contact = _support_line()
+    body = f"""
+<h1>Tarvuz <span class="r">Taxi</span> — hisobni o'chirish</h1>
+<p><b>Ilovada:</b> Profil → Sozlamalar → «Hisobni o'chirish». Ism, saqlangan manzillar va buyurtmalar ro'yxati darhol o'chiriladi.</p>
+<p><b>Ilovasiz:</b> qo'llab-quvvatlash xizmatiga yozing yoki qo'ng'iroq qiling ({contact}) va hisob ochilgan telefon raqamini ayting.
+Ma'lumotlar 7 kun ichida o'chiriladi.</p>
+<p>Dispetcherlik tizimidagi bajarilgan safarlar yozuvlari qonun va hisob-kitob talablari bo'yicha saqlanib qolishi mumkin.</p>
+<hr>
+<h1>Удаление аккаунта</h1>
+<p><b>В приложении:</b> Профиль → Настройки → «Удалить аккаунт». Имя, сохранённые адреса и список заказов удаляются сразу.</p>
+<p><b>Без приложения:</b> напишите или позвоните в поддержку ({contact}) и назовите номер телефона аккаунта. Данные будут удалены в течение 7 дней.</p>
+<p>Записи о выполненных поездках в диспетчерской системе могут храниться по требованиям учёта и закона.</p>"""
+    return _PAGE.format(title="Tarvuz Taxi — hisobni o'chirish", body=body)
 
 
 # ---------- поддержка, акции и новости (правятся в файле content.json) ----------
