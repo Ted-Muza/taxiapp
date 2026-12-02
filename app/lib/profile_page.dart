@@ -12,7 +12,7 @@ import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '1.0.4';
+const String appVersion = '1.0.5';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {

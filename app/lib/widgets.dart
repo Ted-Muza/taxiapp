@@ -493,7 +493,7 @@ class _LiveCarsLayerState extends State<LiveCarsLayer> with SingleTickerProvider
       // Едем столько же времени, сколько прошло с прошлого сдвига машины:
       // так скорость на экране похожа на настоящую и машина не замирает.
       var d = now - tr.lastChange;
-      if (d < const Duration(seconds: 3)) d = const Duration(seconds: 3);
+      if (d < const Duration(milliseconds: 1500)) d = const Duration(milliseconds: 1500);
       if (d > const Duration(seconds: 12)) d = const Duration(seconds: 12);
       final head = dist > 6 ? bearingDeg(cur, c.point) : (c.direction ?? curHead);
       _tracks[c.id] = _Track(cur, c.point, curHead, head, now, d)..lastChange = now;

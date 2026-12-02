@@ -31,7 +31,7 @@ class _OrderPageState extends State<OrderPage> {
   bool _busy = false;
   bool _movedToCar = false;
 
-  static const Duration _poll = Duration(seconds: 4);
+  static const Duration _poll = Duration(seconds: 3);
 
   int _rating = 0;
   bool _reviewSent = false;

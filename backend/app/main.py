@@ -571,7 +571,7 @@ async def cars(request: Request, lat: float = Query(ge=-90, le=90),
         except TMError:
             return []  # код 100: координат нет ни у одного экипажа
 
-    crews = await cached(request, "crews", 3, load)
+    crews = await cached(request, "crews", 1, load)
     result = []
     for c in crews:
         kind = str(c.get("state_kind") or "")

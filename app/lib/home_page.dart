@@ -57,7 +57,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadProfile();
-    _carsTimer = Timer.periodic(const Duration(seconds: 4), (_) => _loadCars());
+    _carsTimer = Timer.periodic(const Duration(seconds: 2), (_) => _loadCars());
   }
 
   @override
