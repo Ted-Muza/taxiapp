@@ -122,6 +122,10 @@ const Map<String, Map<String, String>> _texts = {
     'ru': 'Приложению запрещён доступ к геолокации',
   },
   'turn_on': {'uz': 'Yoqish', 'ru': 'Включить'},
+  'gps_no_fix': {
+    'uz': "Joylashuvni aniqlab bo'lmadi. Ochiq joyga chiqib qayta urinib ko'ring",
+    'ru': 'Не удалось определить место. Попробуйте ещё раз на открытом месте',
+  },
   'search_hint': {'uz': 'Manzil yoki joy nomi', 'ru': 'Адрес или название места'},
   'route': {'uz': "Yo'nalish", 'ru': 'Маршрут'},
   'pick_on_map': {'uz': 'Xaritadan tanlash', 'ru': 'Выбрать на карте'},

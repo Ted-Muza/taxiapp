@@ -126,6 +126,7 @@ class _HomePageState extends State<HomePage>
   Position? _fix;
   StreamSubscription<Position>? _posSub;
   int _locateNo = 0;
+  bool _locating = false;
 
   /// Следим за GPS, пока экран открыт: кнопка «моё место» тогда срабатывает сразу
   /// и по свежей точке, а не по старой из кеша телефона.
@@ -142,13 +143,15 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  void _gpsMessage(String key, Future<bool> Function() open) {
+  void _gpsMessage(String key, [Future<bool> Function()? open]) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(t(key)),
       behavior: SnackBarBehavior.floating,
-      action: SnackBarAction(label: t('turn_on'), onPressed: () => open()),
+      action: open == null
+          ? null
+          : SnackBarAction(label: t('turn_on'), onPressed: () => open()),
     ));
   }
 
@@ -161,6 +164,15 @@ class _HomePageState extends State<HomePage>
     final no = ++_locateNo;
     _flyer.stop();
     _draggedSinceLocate = false;
+    if (byUser && mounted) setState(() => _locating = true);
+    try {
+      await _locateInner(no, byUser);
+    } finally {
+      if (mounted && no == _locateNo && _locating) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _locateInner(int no, bool byUser) async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         if (byUser) _gpsMessage('gps_off', Geolocator.openLocationSettings);
@@ -170,11 +182,13 @@ class _HomePageState extends State<HomePage>
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.deniedForever) {
+      // Дважды отказав, Android больше не показывает окно разрешения и отвечает
+      // просто «denied» — раньше кнопка тогда молча ничего не делала.
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
         if (byUser) _gpsMessage('gps_denied', Geolocator.openAppSettings);
         return;
       }
-      if (permission == LocationPermission.denied) return;
       _watchPosition();
 
       bool canMove() =>
@@ -205,10 +219,27 @@ class _HomePageState extends State<HomePage>
       } catch (_) {
         pos = _fix ?? last; // не успели — берём что есть
       }
-      if (pos == null || !canMove()) return;
+      if (pos == null) {
+        // ещё ждём слежение до 10 с: в помещении первая точка бывает не сразу
+        final first = _fix;
+        if (first != null) {
+          pos = first;
+        } else {
+          try {
+            pos = await Geolocator.getPositionStream(
+              locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
+            ).first.timeout(const Duration(seconds: 10));
+          } catch (_) {}
+        }
+      }
+      if (pos == null) {
+        if (byUser && no == _locateNo) _gpsMessage('gps_no_fix');
+        return;
+      }
+      if (!canMove()) return;
       if (await fly(pos)) _afterLocate();
     } catch (_) {
-      // геолокация недоступна — клиент двигает карту сам
+      if (byUser && no == _locateNo) _gpsMessage('gps_no_fix');
     }
   }
 
@@ -655,6 +686,7 @@ class _HomePageState extends State<HomePage>
                       icon: Icons.my_location,
                       tooltip: t('my_location'),
                       onPressed: () => _locate(byUser: true),
+                      busy: _locating,
                     ),
                   ),
               ],

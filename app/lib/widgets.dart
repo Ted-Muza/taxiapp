@@ -347,10 +347,12 @@ class RouteRows extends StatelessWidget {
 
 /// Круглая белая кнопка поверх карты.
 class MapButton extends StatelessWidget {
-  const MapButton({super.key, required this.icon, required this.tooltip, this.onPressed});
+  const MapButton(
+      {super.key, required this.icon, required this.tooltip, this.onPressed, this.busy = false});
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final bool busy; // крутится, пока ищем — видно, что нажатие сработало
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +362,12 @@ class MapButton extends StatelessWidget {
       decoration: BoxDecoration(
           color: Brand.card, shape: BoxShape.circle, boxShadow: softShadow),
       child: IconButton(
-        icon: Icon(icon, color: Brand.ink),
+        icon: busy
+            ? SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: Brand.ink))
+            : Icon(icon, color: Brand.ink),
         tooltip: tooltip,
         onPressed: onPressed,
       ),
