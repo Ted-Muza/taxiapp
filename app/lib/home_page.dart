@@ -74,6 +74,7 @@ class _HomePageState extends State<HomePage>
     _addrTimer?.cancel();
     _carsTimer?.cancel();
     _idleTimer?.cancel();
+    _posSub?.cancel();
     _flyer.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _landmark.dispose();
@@ -121,36 +122,102 @@ class _HomePageState extends State<HomePage>
   }
 
   /// Ставит карту на место, где находится клиент.
-  Future<void> _locate() async {
+  /// Последняя точка от GPS, пока приложение открыто (для синей точки и кнопки).
+  Position? _fix;
+  StreamSubscription<Position>? _posSub;
+  int _locateNo = 0;
+
+  /// Следим за GPS, пока экран открыт: кнопка «моё место» тогда срабатывает сразу
+  /// и по свежей точке, а не по старой из кеша телефона.
+  void _watchPosition() {
+    if (_posSub != null) return;
+    _posSub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high, distanceFilter: 5),
+    ).listen((p) {
+      if (mounted) setState(() => _fix = p);
+    }, onError: (Object _) {
+      _posSub?.cancel();
+      _posSub = null;
+    });
+  }
+
+  void _gpsMessage(String key, Future<bool> Function() open) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(t(key)),
+      behavior: SnackBarBehavior.floating,
+      action: SnackBarAction(label: t('turn_on'), onPressed: () => open()),
+    ));
+  }
+
+  /// Кнопка «моё место» и первый запуск.
+  /// Раньше: при выключенном GPS или без разрешения кнопка молча ничего не делала;
+  /// сначала летели к старой точке из кеша (могла быть из другого района), а свежую
+  /// ждали «высокой точности» до 10 с и в помещении часто не дожидались;
+  /// на шаге выбора «куда» кнопки не было вовсе.
+  Future<void> _locate({bool byUser = false}) async {
+    final no = ++_locateNo;
+    _flyer.stop();
+    _draggedSinceLocate = false;
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return;
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (byUser) _gpsMessage('gps_off', Geolocator.openLocationSettings);
+        return;
+      }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.deniedForever) {
+        if (byUser) _gpsMessage('gps_denied', Geolocator.openAppSettings);
         return;
       }
-      _draggedSinceLocate = false;
-      // Сначала сразу летим к последней известной точке, потом уточняем по GPS:
-      // кнопка отвечает мгновенно, даже пока спутники ищутся.
-      final last = await Geolocator.getLastKnownPosition();
-      if (last != null && mounted && _step == _Step.pickSrc) {
-        if (!await _flyer.flyTo(LatLng(last.latitude, last.longitude), 16)) return;
+      if (permission == LocationPermission.denied) return;
+      _watchPosition();
+
+      bool canMove() =>
+          mounted && no == _locateNo && !_draggedSinceLocate && _step != _Step.choose;
+      Future<bool> fly(Position p) =>
+          _flyer.flyTo(LatLng(p.latitude, p.longitude), 16);
+      bool fresh(Position p, Duration age) =>
+          DateTime.now().difference(p.timestamp).abs() < age;
+
+      // 1) свежая точка от слежения — сразу туда, и всё
+      final f = _fix;
+      if (f != null && fresh(f, const Duration(seconds: 30))) {
+        if (canMove() && await fly(f)) _afterLocate();
+        return;
       }
-      final pos = await Geolocator.getCurrentPosition()
-          .timeout(const Duration(seconds: 10));
-      // клиент пока сам подвинул карту — не утаскиваем её обратно
-      if (!mounted || _step != _Step.pickSrc || _draggedSinceLocate) return;
-      if (!await _flyer.flyTo(LatLng(pos.latitude, pos.longitude), 16)) return;
-      if (!mounted) return;
-      _scheduleAddress();
-      _loadCars();
+      // 2) точка из кеша телефона — только если она недавняя
+      final last = await Geolocator.getLastKnownPosition();
+      if (last != null && fresh(last, const Duration(minutes: 10)) && canMove()) {
+        await fly(last);
+      }
+      // 3) уточняем: сначала быстрая точка по сети/GPS, без долгого ожидания спутников
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 6)),
+        );
+      } catch (_) {
+        pos = _fix ?? last; // не успели — берём что есть
+      }
+      if (pos == null || !canMove()) return;
+      if (await fly(pos)) _afterLocate();
     } catch (_) {
       // геолокация недоступна — клиент двигает карту сам
     }
   }
+
+  void _afterLocate() {
+    if (!mounted) return;
+    _scheduleAddress();
+    _loadCars();
+  }
+
 
   void _scheduleAddress() {
     if (_step == _Step.choose) return;
@@ -330,7 +397,15 @@ class _HomePageState extends State<HomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _paused = state != AppLifecycleState.resumed;
-    if (state == AppLifecycleState.resumed) _loadCars();
+    // GPS в фоне не держим — бережём батарею
+    if (_paused) {
+      _posSub?.cancel();
+      _posSub = null;
+    }
+    if (state == AppLifecycleState.resumed) {
+      _loadCars();
+      if (_fix != null) _watchPosition();
+    }
     if (state == AppLifecycleState.resumed &&
         _step != _Step.pickSrc &&
         DateTime.now().difference(_lastTouch) >= _idleLimit) {
@@ -416,6 +491,8 @@ class _HomePageState extends State<HomePage>
       markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
     }
     if (src != null && _step != _Step.pickSrc) markers.add(logoMarker(LatLng(src.lat, src.lon)));
+    final me = _fix;
+    if (me != null) markers.insert(0, myLocationMarker(LatLng(me.latitude, me.longitude)));
     return markers;
   }
 
@@ -570,14 +647,14 @@ class _HomePageState extends State<HomePage>
                     ),
                   ),
                 ),
-                if (_step == _Step.pickSrc)
+                if (_step != _Step.choose)
                   Positioned(
                     right: 16,
                     bottom: 16,
                     child: MapButton(
                       icon: Icons.my_location,
                       tooltip: t('my_location'),
-                      onPressed: _locate,
+                      onPressed: () => _locate(byUser: true),
                     ),
                   ),
               ],

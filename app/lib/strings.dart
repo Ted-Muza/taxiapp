@@ -116,6 +116,12 @@ const Map<String, Map<String, String>> _texts = {
   'bonus': {'uz': 'bonus', 'ru': 'бонусов'},
   'menu': {'uz': 'Menyu', 'ru': 'Меню'},
   'my_location': {'uz': 'Mening joylashuvim', 'ru': 'Моё местоположение'},
+  'gps_off': {'uz': "Joylashuv (GPS) o'chirilgan", 'ru': 'Геолокация выключена'},
+  'gps_denied': {
+    'uz': "Ilovaga joylashuvga ruxsat berilmagan",
+    'ru': 'Приложению запрещён доступ к геолокации',
+  },
+  'turn_on': {'uz': 'Yoqish', 'ru': 'Включить'},
   'search_hint': {'uz': 'Manzil yoki joy nomi', 'ru': 'Адрес или название места'},
   'route': {'uz': "Yo'nalish", 'ru': 'Маршрут'},
   'pick_on_map': {'uz': 'Xaritadan tanlash', 'ru': 'Выбрать на карте'},

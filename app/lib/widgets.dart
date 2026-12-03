@@ -97,6 +97,23 @@ void hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 const InteractionOptions noRotate =
     InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate);
 
+/// Синяя точка «я здесь».
+Marker myLocationMarker(LatLng p) => Marker(
+      point: p,
+      width: 22,
+      height: 22,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF2F80ED),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 3),
+            boxShadow: softShadow,
+          ),
+        ),
+      ),
+    );
+
 /// Знак Tarvuz в белом круге — так требует брендбук на пёстром фоне.
 class LogoBadge extends StatelessWidget {
   const LogoBadge({super.key, this.size = 40, this.shadow = false});
