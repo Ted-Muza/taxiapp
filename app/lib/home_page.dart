@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app_state.dart';
@@ -126,228 +126,94 @@ class _HomePageState extends State<HomePage>
   /// Последняя точка от GPS, пока приложение открыто (для синей точки и кнопки).
   Position? _fix;
   StreamSubscription<Position>? _posSub;
+  Completer<Position>? _fixWaiter;
   int _locateNo = 0;
   bool _locating = false;
-  int _gpsFails = 0; // сколько раз подряд кнопка «моё место» не нашла место
 
-  /// Следим за GPS, пока экран открыт: кнопка «моё место» тогда срабатывает сразу
-  /// и по свежей точке, а не по старой из кеша телефона.
+  /// Один постоянный поток GPS, пока экран открыт: точка приходит каждые ~2 с,
+  /// даже если телефон стоит на месте. Кнопка просто берёт последнюю.
+  /// Раньше кнопка каждый раз заново спрашивала GPS (getCurrentPosition) параллельно
+  /// с потоком — на части телефонов второй запрос зависал, и после первого раза
+  /// кнопка «переставала работать».
   void _watchPosition() {
     if (_posSub != null) return;
-    _posSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high, distanceFilter: 5),
-    ).listen((p) {
-      if (mounted) setState(() => _fix = p);
+    final LocationSettings settings = defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 2),
+          )
+        : const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 0);
+    _posSub = Geolocator.getPositionStream(locationSettings: settings).listen((p) {
+      _fix = p;
+      final w = _fixWaiter;
+      if (w != null && !w.isCompleted) w.complete(p);
+      _fixWaiter = null;
+      if (mounted) setState(() {});
     }, onError: (Object _) {
       _posSub?.cancel();
       _posSub = null;
-    });
+    }, cancelOnError: true);
   }
 
-  void _gpsMessage(String key, [Future<bool> Function()? open]) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(t(key)),
-      behavior: SnackBarBehavior.floating,
-      action: open == null
-          ? null
-          : SnackBarAction(label: t('turn_on'), onPressed: () => open()),
-    ));
+  /// Разрешение есть и GPS включён? Если нет — сразу открываем нужные настройки,
+  /// без всплывающих сообщений.
+  Future<bool> _gpsReady(bool byUser) async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      if (byUser) await Geolocator.openLocationSettings();
+      return false;
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever ||
+        (permission == LocationPermission.denied && byUser)) {
+      // Android больше не показывает окно — ведём прямо в настройки приложения
+      if (byUser && permission == LocationPermission.deniedForever) {
+        await Geolocator.openAppSettings();
+      }
+      return false;
+    }
+    return permission != LocationPermission.denied;
   }
 
   /// Кнопка «моё место» и первый запуск.
-  /// Раньше: при выключенном GPS или без разрешения кнопка молча ничего не делала;
-  /// сначала летели к старой точке из кеша (могла быть из другого района), а свежую
-  /// ждали «высокой точности» до 10 с и в помещении часто не дожидались;
-  /// на шаге выбора «куда» кнопки не было вовсе.
   Future<void> _locate({bool byUser = false}) async {
     final no = ++_locateNo;
     _flyer.stop();
     _draggedSinceLocate = false;
-    if (byUser && mounted) setState(() => _locating = true);
     try {
-      await _locateInner(no, byUser);
+      if (!await _gpsReady(byUser)) return;
+      _watchPosition();
+      bool canMove() =>
+          mounted && no == _locateNo && !_draggedSinceLocate && _step != _Step.choose;
+
+      var pos = _fix;
+      if (pos == null) {
+        // GPS только включился: летим к последней известной точке и ждём первую свежую
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && canMove()) {
+          await _flyer.flyTo(LatLng(last.latitude, last.longitude), 16);
+        }
+        if (byUser && mounted) setState(() => _locating = true);
+        final w = _fixWaiter ??= Completer<Position>();
+        try {
+          pos = await w.future.timeout(const Duration(seconds: 15));
+        } catch (_) {
+          pos = _fix;
+        }
+      }
+      if (pos == null || !canMove()) return;
+      if (await _flyer.flyTo(LatLng(pos.latitude, pos.longitude), 16)) _afterLocate();
+    } catch (_) {
+      // геолокация недоступна — клиент двигает карту сам
     } finally {
       if (mounted && no == _locateNo && _locating) setState(() => _locating = false);
     }
   }
 
-  Future<void> _locateInner(int no, bool byUser) async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        if (byUser) _gpsFail('gps_off', Geolocator.openLocationSettings);
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      // Дважды отказав, Android больше не показывает окно разрешения и отвечает
-      // просто «denied» — раньше кнопка тогда молча ничего не делала.
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (byUser) _gpsFail('gps_denied', Geolocator.openAppSettings);
-        return;
-      }
-      _watchPosition();
-
-      bool canMove() =>
-          mounted && no == _locateNo && !_draggedSinceLocate && _step != _Step.choose;
-      Future<bool> fly(Position p) =>
-          _flyer.flyTo(LatLng(p.latitude, p.longitude), 16);
-      bool fresh(Position p, Duration age) =>
-          DateTime.now().difference(p.timestamp).abs() < age;
-
-      // 1) свежая точка от слежения — сразу туда, и всё
-      final f = _fix;
-      if (f != null && fresh(f, const Duration(seconds: 30))) {
-        if (canMove() && await fly(f)) _afterLocate();
-        return;
-      }
-      // 2) точка из кеша телефона — только если она недавняя
-      final last = await Geolocator.getLastKnownPosition();
-      if (last != null && fresh(last, const Duration(minutes: 10)) && canMove()) {
-        await fly(last);
-      }
-      // 3) уточняем: сначала быстрая точка по сети/GPS, без долгого ожидания спутников
-      Position? pos;
-      try {
-        pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 6)),
-        );
-      } catch (_) {
-        pos = _fix ?? last; // не успели — берём что есть
-      }
-      if (pos == null) {
-        // ещё ждём слежение до 10 с: в помещении первая точка бывает не сразу
-        final first = _fix;
-        if (first != null) {
-          pos = first;
-        } else {
-          try {
-            pos = await Geolocator.getPositionStream(
-              locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
-            ).first.timeout(const Duration(seconds: 10));
-          } catch (_) {}
-        }
-      }
-      if (pos == null) {
-        if (byUser && no == _locateNo) _gpsFail('gps_no_fix', Geolocator.openAppSettings);
-        return;
-      }
-      if (!canMove()) return;
-      if (await fly(pos)) _afterLocate();
-    } catch (_) {
-      if (byUser && no == _locateNo) _gpsFail('gps_no_fix', Geolocator.openAppSettings);
-    }
-  }
-
-  /// Неудача кнопки «моё место». Первый раз — короткая подсказка,
-  /// со второго раза подряд — окно с выходом: написать адрес самому или позвонить.
-  void _gpsFail(String key, Future<bool> Function() open) {
-    _gpsFails++;
-    if (_gpsFails >= 2) {
-      _gpsHelp(key, open);
-    } else {
-      _gpsMessage(key, open);
-    }
-  }
-
-  Future<void> _gpsHelp(String key, Future<bool> Function() open) async {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Brand.card,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Icon(Icons.location_off_outlined, size: 40, color: Brand.danger),
-              const SizedBox(height: 10),
-              Text(t('gps_help_title'), textAlign: TextAlign.center, style: unb(17)),
-              const SizedBox(height: 8),
-              Text(t(key), textAlign: TextAlign.center,
-                  style: man(14, weight: FontWeight.w600, color: Brand.grey)),
-              const SizedBox(height: 6),
-              Text(t('gps_help_text'), textAlign: TextAlign.center,
-                  style: man(14, color: Brand.grey)),
-              const SizedBox(height: 18),
-              PrimaryButton(
-                  text: t('gps_type_address'),
-                  onPressed: () => Navigator.of(ctx).pop('type')),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 52,
-                child: OutlinedButton.icon(
-                  onPressed: () => Navigator.of(ctx).pop('call'),
-                  icon: Icon(Icons.phone_in_talk_outlined,
-                      color: Brand.dark ? Brand.green : Brand.rind),
-                  label: Text(t('gps_call_support'),
-                      style: man(15,
-                          weight: FontWeight.w700,
-                          color: Brand.dark ? Brand.green : Brand.rind)),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('settings'),
-                child: Text(t('gps_open_settings'),
-                    style: man(14, weight: FontWeight.w700, color: Brand.grey)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted) return;
-    switch (choice) {
-      case 'type':
-        await _typePickup();
-      case 'call':
-        await launchUrl(Uri(scheme: 'tel', path: dispatcherPhone));
-      case 'settings':
-        await open();
-    }
-  }
-
-  /// Место подачи пишем сами: ищем адрес и ставим туда карту.
-  Future<void> _typePickup() async {
-    hideKeyboard();
-    final result = await Navigator.of(context).push<SearchResult>(
-      MaterialPageRoute<SearchResult>(
-        builder: (_) => SearchPage(
-          pickupTitle: '',
-          title: t('where_from'),
-          showPickup: false,
-          allowMap: false,
-        ),
-      ),
-    );
-    _keepKeyboardClosed();
-    final a = result?.address;
-    if (a == null || !mounted || _step != _Step.pickSrc) return;
-    _locateNo++; // запоздалый GPS не утащит карту с выбранного адреса
-    _draggedSinceLocate = true;
-    setState(() => _addr = a.title);
-    await _flyer.flyTo(LatLng(a.lat, a.lon), 16);
-    _loadCars();
-  }
-
   void _afterLocate() {
-    _gpsFails = 0;
     if (!mounted) return;
     _scheduleAddress();
     _loadCars();
@@ -528,18 +394,29 @@ class _HomePageState extends State<HomePage>
     _lastInset = inset;
   }
 
+  /// Вернулись в приложение (в том числе из настроек, где дали разрешение) —
+  /// снова включаем поток GPS.
+  Future<void> _resumeGps() async {
+    try {
+      final p = await Geolocator.checkPermission();
+      if (p == LocationPermission.always || p == LocationPermission.whileInUse) {
+        _watchPosition();
+      }
+    } catch (_) {}
+  }
+
   /// В фоне таймер может не сработать: проверяем при возвращении в приложение.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _paused = state != AppLifecycleState.resumed;
     // GPS в фоне не держим — бережём батарею
-    if (_paused) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       _posSub?.cancel();
       _posSub = null;
     }
     if (state == AppLifecycleState.resumed) {
       _loadCars();
-      if (_fix != null) _watchPosition();
+      _resumeGps();
     }
     if (state == AppLifecycleState.resumed &&
         _step != _Step.pickSrc &&
