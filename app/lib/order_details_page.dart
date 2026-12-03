@@ -97,6 +97,37 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           const SizedBox(height: 4),
           Text(_when(when),
               textAlign: TextAlign.center, style: man(15, color: Brand.grey)),
+          const SizedBox(height: 10),
+          // Номер заказа сверху, на виду: по нему клиент обращается в поддержку.
+          Center(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: '${h.orderId}'));
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(t('copied')),
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 2),
+                ));
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Brand.light,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('${t('order_id')}: ', style: man(14, color: Brand.grey)),
+                    Text('№${h.orderId}', style: man(15, weight: FontWeight.w800)),
+                    const SizedBox(width: 8),
+                    Icon(Icons.copy_rounded, size: 16, color: Brand.grey),
+                  ],
+                ),
+              ),
+            ),
+          ),
           if (aborted) ...[
             const SizedBox(height: 6),
             Text(t('canceled'),
@@ -174,30 +205,6 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: '${h.orderId}'));
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text(t('copied')),
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 2),
-              ));
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                      child: Text(t('order_id'), style: man(15, color: Brand.grey))),
-                  Text('№${h.orderId}', style: man(15, weight: FontWeight.w800)),
-                  const SizedBox(width: 6),
-                  Icon(Icons.copy_rounded, size: 16, color: Brand.grey),
                 ],
               ),
             ),

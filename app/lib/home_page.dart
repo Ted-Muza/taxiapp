@@ -549,8 +549,12 @@ class _HomePageState extends State<HomePage>
                                   const Icon(Icons.card_giftcard,
                                       size: 18, color: Brand.green),
                                   const SizedBox(width: 6),
+                                  // Плашка всегда белая, поэтому и текст всегда тёмный
+                                  // (в тёмной теме Brand.ink белый и текст пропадал).
                                   Text('${money(_bonus)} ${t('bonus')}',
-                                      style: man(13, weight: FontWeight.w700)),
+                                      style: man(13,
+                                          weight: FontWeight.w700,
+                                          color: const Color(0xFF101413))),
                                 ],
                               ),
                             ),

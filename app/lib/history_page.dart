@@ -91,6 +91,9 @@ class _HistoryPageState extends State<HistoryPage> {
                           style: unb(14, color: Brand.rind)),
                   ],
                 ),
+                const SizedBox(height: 2),
+                Text('№${h.orderId}',
+                    style: man(13, weight: FontWeight.w700, color: Brand.grey)),
                 if (!h.finished) ...[
                   const SizedBox(height: 2),
                   Text(t('canceled'),
