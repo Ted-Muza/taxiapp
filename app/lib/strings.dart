@@ -122,6 +122,16 @@ const Map<String, Map<String, String>> _texts = {
     'ru': 'Приложению запрещён доступ к геолокации',
   },
   'turn_on': {'uz': 'Yoqish', 'ru': 'Включить'},
+  'gps_help_title': {'uz': 'Joylashuv aniqlanmayapti', 'ru': 'Не получается определить место'},
+  'gps_help_text': {
+    'uz': "Sozlamalarda ruxsat berilgan bo'lsa ham telefon joyni bermayapti. "
+        "Olib ketish manzilini qo'lda yozing yoki operatorga qo'ng'iroq qiling — buyurtmani u qabul qiladi.",
+    'ru': 'Даже с разрешением телефон не отдаёт место. '
+        'Напишите адрес подачи вручную или позвоните оператору — он примет заказ.',
+  },
+  'gps_type_address': {'uz': "Manzilni qo'lda yozish", 'ru': 'Ввести адрес вручную'},
+  'gps_call_support': {'uz': "Operatorga qo'ng'iroq: 1057", 'ru': 'Позвонить оператору: 1057'},
+  'gps_open_settings': {'uz': 'Sozlamalarni ochish', 'ru': 'Открыть настройки'},
   'gps_no_fix': {
     'uz': "Joylashuvni aniqlab bo'lmadi. Ochiq joyga chiqib qayta urinib ko'ring",
     'ru': 'Не удалось определить место. Попробуйте ещё раз на открытом месте',

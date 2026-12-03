@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app_state.dart';
@@ -127,6 +128,7 @@ class _HomePageState extends State<HomePage>
   StreamSubscription<Position>? _posSub;
   int _locateNo = 0;
   bool _locating = false;
+  int _gpsFails = 0; // сколько раз подряд кнопка «моё место» не нашла место
 
   /// Следим за GPS, пока экран открыт: кнопка «моё место» тогда срабатывает сразу
   /// и по свежей точке, а не по старой из кеша телефона.
@@ -175,7 +177,7 @@ class _HomePageState extends State<HomePage>
   Future<void> _locateInner(int no, bool byUser) async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        if (byUser) _gpsMessage('gps_off', Geolocator.openLocationSettings);
+        if (byUser) _gpsFail('gps_off', Geolocator.openLocationSettings);
         return;
       }
       var permission = await Geolocator.checkPermission();
@@ -186,7 +188,7 @@ class _HomePageState extends State<HomePage>
       // просто «denied» — раньше кнопка тогда молча ничего не делала.
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
-        if (byUser) _gpsMessage('gps_denied', Geolocator.openAppSettings);
+        if (byUser) _gpsFail('gps_denied', Geolocator.openAppSettings);
         return;
       }
       _watchPosition();
@@ -233,17 +235,119 @@ class _HomePageState extends State<HomePage>
         }
       }
       if (pos == null) {
-        if (byUser && no == _locateNo) _gpsMessage('gps_no_fix');
+        if (byUser && no == _locateNo) _gpsFail('gps_no_fix', Geolocator.openAppSettings);
         return;
       }
       if (!canMove()) return;
       if (await fly(pos)) _afterLocate();
     } catch (_) {
-      if (byUser && no == _locateNo) _gpsMessage('gps_no_fix');
+      if (byUser && no == _locateNo) _gpsFail('gps_no_fix', Geolocator.openAppSettings);
     }
   }
 
+  /// Неудача кнопки «моё место». Первый раз — короткая подсказка,
+  /// со второго раза подряд — окно с выходом: написать адрес самому или позвонить.
+  void _gpsFail(String key, Future<bool> Function() open) {
+    _gpsFails++;
+    if (_gpsFails >= 2) {
+      _gpsHelp(key, open);
+    } else {
+      _gpsMessage(key, open);
+    }
+  }
+
+  Future<void> _gpsHelp(String key, Future<bool> Function() open) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Brand.card,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Icon(Icons.location_off_outlined, size: 40, color: Brand.danger),
+              const SizedBox(height: 10),
+              Text(t('gps_help_title'), textAlign: TextAlign.center, style: unb(17)),
+              const SizedBox(height: 8),
+              Text(t(key), textAlign: TextAlign.center,
+                  style: man(14, weight: FontWeight.w600, color: Brand.grey)),
+              const SizedBox(height: 6),
+              Text(t('gps_help_text'), textAlign: TextAlign.center,
+                  style: man(14, color: Brand.grey)),
+              const SizedBox(height: 18),
+              PrimaryButton(
+                  text: t('gps_type_address'),
+                  onPressed: () => Navigator.of(ctx).pop('type')),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop('call'),
+                  icon: Icon(Icons.phone_in_talk_outlined,
+                      color: Brand.dark ? Brand.green : Brand.rind),
+                  label: Text(t('gps_call_support'),
+                      style: man(15,
+                          weight: FontWeight.w700,
+                          color: Brand.dark ? Brand.green : Brand.rind)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop('settings'),
+                child: Text(t('gps_open_settings'),
+                    style: man(14, weight: FontWeight.w700, color: Brand.grey)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'type':
+        await _typePickup();
+      case 'call':
+        await launchUrl(Uri(scheme: 'tel', path: dispatcherPhone));
+      case 'settings':
+        await open();
+    }
+  }
+
+  /// Место подачи пишем сами: ищем адрес и ставим туда карту.
+  Future<void> _typePickup() async {
+    hideKeyboard();
+    final result = await Navigator.of(context).push<SearchResult>(
+      MaterialPageRoute<SearchResult>(
+        builder: (_) => SearchPage(
+          pickupTitle: '',
+          title: t('where_from'),
+          showPickup: false,
+          allowMap: false,
+        ),
+      ),
+    );
+    _keepKeyboardClosed();
+    final a = result?.address;
+    if (a == null || !mounted || _step != _Step.pickSrc) return;
+    _locateNo++; // запоздалый GPS не утащит карту с выбранного адреса
+    _draggedSinceLocate = true;
+    setState(() => _addr = a.title);
+    await _flyer.flyTo(LatLng(a.lat, a.lon), 16);
+    _loadCars();
+  }
+
   void _afterLocate() {
+    _gpsFails = 0;
     if (!mounted) return;
     _scheduleAddress();
     _loadCars();
