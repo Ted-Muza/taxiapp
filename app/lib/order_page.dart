@@ -213,6 +213,8 @@ class _OrderPageState extends State<OrderPage> {
                     initialCenter: _pickup,
                     initialZoom: 15,
                     interactionOptions: noRotate,
+                    minZoom: mapMinZoom,
+                    maxZoom: mapMaxZoom,
                   ),
                   children: [
                     const BaseMap(),

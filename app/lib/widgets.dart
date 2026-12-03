@@ -85,6 +85,15 @@ final List<BoxShadow> softShadow = <BoxShadow>[
 
 /// Карту не крутим двумя пальцами: север всегда сверху, пины стоят прямо,
 /// машины смотрят туда, куда едут.
+/// Границы приближения. Файл карты подробный до ~15-го уровня, дальше библиотека
+/// растягивает его плитки; на 19+ плиток уже не было и карта становилась серой
+/// клеткой. До 18 карта видна всегда.
+const double mapMinZoom = 5;
+const double mapMaxZoom = 18;
+
+/// Убирает клавиатуру (например, касанием карты).
+void hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
 const InteractionOptions noRotate =
     InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate);
 
@@ -590,11 +599,13 @@ class DestinationPin extends StatelessWidget {
 
   static const double height = 58;
   static const double width = 160;
-  static const Color _ink = Color(0xFF1E2228);
   static const Color _red = Color(0xFFE8263D);
 
   @override
   Widget build(BuildContext context) {
+    // На тёмной карте тёмная плашка терялась: там она белая с тёмной надписью.
+    final Color bg = Brand.dark ? Colors.white : const Color(0xFF1E2228);
+    final Color fg = Brand.dark ? const Color(0xFF1E2228) : Colors.white;
     return SizedBox(
       width: width,
       height: height,
@@ -605,7 +616,7 @@ class DestinationPin extends StatelessWidget {
             height: 34,
             padding: const EdgeInsets.only(left: 6, right: 14),
             decoration: BoxDecoration(
-              color: _ink,
+              color: bg,
               borderRadius: BorderRadius.circular(17),
               boxShadow: softShadow,
             ),
@@ -621,8 +632,8 @@ class DestinationPin extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   t('dst_pin'),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: fg,
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     height: 1,
@@ -631,7 +642,7 @@ class DestinationPin extends StatelessWidget {
               ],
             ),
           ),
-          Container(width: 3, height: 14, color: _ink),
+          Container(width: 3, height: 14, color: bg),
           Container(
             width: 10,
             height: 10,

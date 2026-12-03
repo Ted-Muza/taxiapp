@@ -77,6 +77,8 @@ class _MapPickPageState extends State<MapPickPage> {
                   mapController: _map,
                   options: MapOptions(
                     interactionOptions: noRotate,
+                    minZoom: mapMinZoom,
+                    maxZoom: mapMaxZoom,
                     initialCenter: widget.start ?? defaultCenter,
                     initialZoom: 16,
                     onMapReady: _schedule,

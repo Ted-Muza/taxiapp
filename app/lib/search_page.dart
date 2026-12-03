@@ -184,15 +184,15 @@ class _SearchPageState extends State<SearchPage> {
                   style: man(15, weight: FontWeight.w600),
                   decoration: InputDecoration(
                     hintText: t('search_hint'),
-                    prefixIcon: const Icon(Icons.search, color: Brand.rind),
+                    prefixIcon: Icon(Icons.search, color: Brand.dark ? Brand.green : Brand.rind),
                     contentPadding: const EdgeInsets.symmetric(vertical: 14),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Brand.rind, width: 2),
+                      borderSide: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Brand.rind, width: 2),
+                      borderSide: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
                     ),
                   ),
                 ),
@@ -200,15 +200,26 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
           if (widget.allowMap)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: CircleAvatar(
-              backgroundColor: Brand.successBg,
-              child: Icon(Icons.map_outlined, size: 18, color: Brand.rind),
+          // Яркая кнопка: тёмно-зелёный текст на тёмном фоне почти не читался.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: SizedBox(
+              height: 52,
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(SearchResult.map()),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Brand.green,
+                  foregroundColor: Colors.white,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: const Icon(Icons.map_outlined, size: 22),
+                label: Text(t('pick_on_map'),
+                    style: man(15, weight: FontWeight.w800, color: Colors.white)),
+              ),
             ),
-            title: Text(t('pick_on_map'),
-                style: man(15, weight: FontWeight.w700, color: Brand.rind)),
-            onTap: () => Navigator.of(context).pop(SearchResult.map()),
           ),
           Divider(height: 1, color: Brand.line),
           if (_loading) const LinearProgressIndicator(minHeight: 2, color: Brand.green),

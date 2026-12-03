@@ -30,6 +30,8 @@ class _HomePageState extends State<HomePage>
   late final MapFlyer _flyer = MapFlyer(_map, this);
   bool _draggedSinceLocate = false;
   final TextEditingController _landmark = TextEditingController();
+  final FocusNode _landmarkFocus = FocusNode();
+  double _lastInset = 0;
 
   _Step _step = _Step.pickSrc;
   GeoPoint? _src;
@@ -59,6 +61,10 @@ class _HomePageState extends State<HomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // От фокуса зависит кнопка «назад»: при открытой клавиатуре она только закрывает её.
+    _landmarkFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
     _loadProfile();
     _carsTimer = Timer.periodic(const Duration(seconds: 2), (_) => _loadCars());
   }
@@ -71,6 +77,7 @@ class _HomePageState extends State<HomePage>
     _flyer.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _landmark.dispose();
+    _landmarkFocus.dispose();
     super.dispose();
   }
 
@@ -171,12 +178,14 @@ class _HomePageState extends State<HomePage>
   /// «Qayerga boramiz?»: запоминаем подачу и открываем поиск адреса.
   Future<void> _openSearch() async {
     final src = _centerPoint();
+    hideKeyboard();
     final result = await Navigator.of(context).push<SearchResult>(
       MaterialPageRoute<SearchResult>(
         builder: (_) => SearchPage(
             pickupTitle: src.text.isEmpty ? t('pickup_default') : src.text),
       ),
     );
+    _keepKeyboardClosed();
     if (result == null || !mounted) return;
     final picked = result.address;
     if (picked != null) {
@@ -231,9 +240,21 @@ class _HomePageState extends State<HomePage>
   Future<void> _confirmDst() => _setDestination(_centerPoint());
 
   Future<void> _openMenu() async {
+    hideKeyboard();
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const ProfilePage()));
+    _keepKeyboardClosed();
     if (mounted) setState(() {}); // язык могли сменить в настройках
+  }
+
+  /// После возврата с другого экрана Flutter возвращает фокус полю «Mo'ljal»,
+  /// и клавиатура выскакивала сама. Снимаем фокус сразу и после отрисовки.
+  void _keepKeyboardClosed() {
+    _landmarkFocus.unfocus();
+    hideKeyboard();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _landmarkFocus.unfocus();
+    });
   }
 
   TariffQuote? get _selected {
@@ -290,6 +311,19 @@ class _HomePageState extends State<HomePage>
     _idleTimer?.cancel();
     if (_step == _Step.pickSrc) return;
     _idleTimer = Timer(_idleLimit, _resetToStart);
+  }
+
+  /// Клавиатуру закрыли кнопкой самой клавиатуры или системным «назад»:
+  /// снимаем и фокус, иначе следующее «назад» ушло бы впустую.
+  @override
+  void didChangeMetrics() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final inset = views.first.viewInsets.bottom;
+    if (_lastInset > 0 && inset == 0 && _landmarkFocus.hasFocus) {
+      _landmarkFocus.unfocus();
+    }
+    _lastInset = inset;
   }
 
   /// В фоне таймер может не сработать: проверяем при возвращении в приложение.
@@ -389,10 +423,17 @@ class _HomePageState extends State<HomePage>
   Widget build(BuildContext context) {
     final picking = _step != _Step.choose;
     // Кнопка «назад» телефона: сначала шаг назад, и только с главного — выход.
+    // При открытой клавиатуре «назад» сначала только закрывает её.
+    final typing = _landmarkFocus.hasFocus;
     return PopScope(
-      canPop: _step == _Step.pickSrc,
+      canPop: _step == _Step.pickSrc && !typing,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_busy) _back();
+        if (didPop) return;
+        if (_landmarkFocus.hasFocus) {
+          _landmarkFocus.unfocus();
+          return;
+        }
+        if (!_busy) _back();
       },
       child: Listener(
         onPointerDown: (_) {
@@ -412,10 +453,17 @@ class _HomePageState extends State<HomePage>
             child: Stack(
               alignment: Alignment.center,
               children: [
-                FlutterMap(
+                // Касание карты закрывает клавиатуру.
+                Listener(
+                  onPointerDown: (_) {
+                    if (_landmarkFocus.hasFocus) _landmarkFocus.unfocus();
+                  },
+                  child: FlutterMap(
                   mapController: _map,
                   options: MapOptions(
                     interactionOptions: noRotate,
+                    minZoom: mapMinZoom,
+                    maxZoom: mapMaxZoom,
                     initialCenter: defaultCenter,
                     initialZoom: 15,
                     onMapReady: () {
@@ -435,6 +483,7 @@ class _HomePageState extends State<HomePage>
                     if (_step == _Step.pickSrc) LiveCarsLayer(cars: _cars),
                     MarkerLayer(markers: _markers()),
                   ],
+                ),
                 ),
                 if (_step == _Step.pickSrc)
                   // точка метки стоит ровно в центре карты
@@ -548,6 +597,8 @@ class _HomePageState extends State<HomePage>
   Widget _landmarkField() {
     return TextField(
       controller: _landmark,
+      focusNode: _landmarkFocus,
+      textInputAction: TextInputAction.done,
       maxLength: 200,
       style: man(15, weight: FontWeight.w600),
       decoration: InputDecoration(
