@@ -51,6 +51,13 @@ Future<PmTilesVectorTileProvider> _loadMap() {
 final _lightTheme = ProtomapsThemes.lightV4().copyWith(id: 'tarvuz-light');
 final _darkTheme = ProtomapsThemes.darkV4().copyWith(id: 'tarvuz-dark');
 
+const ColorFilter _nightBlue = ColorFilter.matrix(<double>[
+  0.60, 0, 0, 0, 10, //
+  0, 0.78, 0, 0, 22, //
+  0, 0, 1.00, 0, 52, //
+  0, 0, 0, 1, 0,
+]);
+
 /// Основа карты для FlutterMap: светлая или тёмная, как выбрана тема приложения.
 class BaseMap extends StatelessWidget {
   const BaseMap({super.key});
@@ -62,11 +69,15 @@ class BaseMap extends StatelessWidget {
       builder: (context, snap) {
         final provider = snap.data;
         if (provider != null) {
-          return VectorTileLayer(
+          final layer = VectorTileLayer(
             key: ValueKey<bool>(Brand.dark),
             theme: Brand.dark ? _darkTheme : _lightTheme,
             tileProviders: TileProviders(<String, VectorTileProvider>{'protomaps': provider}),
           );
+          if (!Brand.dark) return layer;
+          // Ночная карта синяя, как в Яндексе: перекрашиваем чёрно-серую тёмную тему
+          // в тёмно-синие тона (фон — глубокий синий, дороги и подписи — голубоватые).
+          return ColorFiltered(colorFilter: _nightBlue, child: layer);
         }
         if (snap.hasError) return mapTiles();
         return const SizedBox.shrink();
@@ -209,6 +220,7 @@ class PrimaryButton extends StatelessWidget {
         style: FilledButton.styleFrom(
           backgroundColor: Brand.rind,
           disabledBackgroundColor: Brand.rind.withAlpha(140),
+          side: Brand.dark ? const BorderSide(color: Color(0x66FFFFFF), width: 1.2) : BorderSide.none,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           padding: const EdgeInsets.symmetric(horizontal: 20),
         ),
@@ -333,6 +345,7 @@ class RouteRows extends StatelessWidget {
       decoration: BoxDecoration(
         color: Brand.light,
         borderRadius: BorderRadius.circular(16),
+        border: Brand.outline,
       ),
       child: Column(
         children: [
@@ -360,7 +373,10 @@ class MapButton extends StatelessWidget {
       width: 48,
       height: 48,
       decoration: BoxDecoration(
-          color: Brand.card, shape: BoxShape.circle, boxShadow: softShadow),
+          color: Brand.card,
+          shape: BoxShape.circle,
+          border: Brand.outline,
+          boxShadow: softShadow),
       child: IconButton(
         icon: busy
             ? SizedBox(

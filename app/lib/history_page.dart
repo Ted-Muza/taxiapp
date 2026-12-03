@@ -73,7 +73,7 @@ class _HistoryPageState extends State<HistoryPage> {
             decoration: BoxDecoration(
                 color: h.finished ? Brand.successBg : Brand.light, shape: BoxShape.circle),
             child: Icon(Icons.local_taxi,
-                color: h.finished ? Brand.rind : Brand.grey, size: 24),
+                color: h.finished ? Brand.accent : Brand.grey, size: 24),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -88,7 +88,7 @@ class _HistoryPageState extends State<HistoryPage> {
                     ),
                     if (h.finished)
                       Text("${money(h.sum)} ${t('sum')}",
-                          style: unb(14, color: Brand.rind)),
+                          style: unb(14, color: Brand.accent)),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -136,7 +136,7 @@ class _HistoryPageState extends State<HistoryPage> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator(color: Brand.rind));
+            return Center(child: CircularProgressIndicator(color: Brand.accent));
           }
           if (snapshot.hasError) {
             final e = snapshot.error;

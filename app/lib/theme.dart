@@ -15,10 +15,18 @@ class Brand {
   // Цвета, которые зависят от темы.
   static Color get ink => dark ? const Color(0xFFEDF2EE) : const Color(0xFF101413);
   static Color get grey => dark ? const Color(0xFF9AA6A0) : const Color(0xFF6B7671);
-  static Color get line => dark ? const Color(0xFF2B3531) : const Color(0xFFE6EAE6);
+  static Color get line => dark ? const Color(0xFF55625C) : const Color(0xFFE6EAE6);
   static Color get light => dark ? const Color(0xFF1E2724) : const Color(0xFFF5F7F4);
   static Color get milk => dark ? const Color(0xFF0F1412) : const Color(0xFFFBFAF6);
   static Color get successBg => dark ? const Color(0xFF15382B) : const Color(0xFFE7F6EC);
+  /// Цена, иконки и подписи «фирменным» цветом: в тёмной теме тёмно-зелёный
+  /// на тёмном не читался — там они белые.
+  static Color get accent => dark ? Colors.white : rind;
+  /// Обводка кнопок и плашек: в тёмной теме без неё они сливались с фоном.
+  static Border? get outline =>
+      dark ? Border.all(color: const Color(0x66FFFFFF), width: 1.2) : null;
+  /// Рамка контурных кнопок: в тёмной теме светлая, чтобы кнопку было видно.
+  static Color get edge => dark ? const Color(0x99FFFFFF) : line;
   static Color get card => dark ? const Color(0xFF18201D) : Colors.white;
 }
 

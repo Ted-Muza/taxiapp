@@ -88,8 +88,8 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
               child: (s?.tariffCar.isNotEmpty ?? false)
                   ? Image.asset('assets/${s!.tariffCar}.png',
                       errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.local_taxi, size: 56, color: Brand.rind))
-                  : const Icon(Icons.local_taxi, size: 56, color: Brand.rind),
+                          Icon(Icons.local_taxi, size: 56, color: Brand.accent))
+                  : Icon(Icons.local_taxi, size: 56, color: Brand.accent),
             ),
           ),
           const SizedBox(height: 10),
@@ -157,7 +157,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
             child: Column(
               children: [
                 _map(s?.fromPoint, s?.toPoint),
-                _addrRow(Icons.radio_button_checked, Brand.rind, from, null),
+                _addrRow(Icons.radio_button_checked, Brand.accent, from, null),
                 Divider(height: 1, indent: 52, color: Brand.line),
                 _addrRow(Icons.flag_rounded, Brand.danger, to,
                     minutes == null ? null : '$minutes ${t('min_on_way')}'),
@@ -201,7 +201,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
                     child: Row(
                       children: [
                         Expanded(child: Text(t('cash'), style: man(15, weight: FontWeight.w600))),
-                        const Icon(Icons.payments_outlined, color: Brand.rind),
+                        Icon(Icons.payments_outlined, color: Brand.accent),
                       ],
                     ),
                   ),
@@ -210,13 +210,13 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
             ),
           ),
           if (_loading)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
               child: Center(
                   child: SizedBox(
                       width: 22,
                       height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Brand.rind))),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Brand.accent))),
             ),
         ],
       ),
@@ -329,7 +329,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
               style: man(bold ? 17 : 15, weight: bold ? FontWeight.w800 : FontWeight.w500)),
         ),
         Text("${money(value)} ${t('sum')}",
-            style: bold ? unb(17, color: Brand.rind) : man(15, weight: FontWeight.w600)),
+            style: bold ? unb(17, color: Brand.accent) : man(15, weight: FontWeight.w600)),
       ],
     );
   }

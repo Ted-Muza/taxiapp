@@ -704,6 +704,14 @@ class _HomePageState extends State<HomePage>
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: Brand.dark ? const BorderSide(color: Color(0x66FFFFFF), width: 1.2) : BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: Brand.accent, width: 2),
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
     );
@@ -743,6 +751,7 @@ class _HomePageState extends State<HomePage>
               backgroundColor: Brand.light,
               foregroundColor: Brand.ink,
               alignment: Alignment.centerLeft,
+              side: Brand.dark ? const BorderSide(color: Color(0x66FFFFFF), width: 1.2) : BorderSide.none,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               padding: const EdgeInsets.symmetric(horizontal: 16),
             ),
@@ -785,7 +794,7 @@ class _HomePageState extends State<HomePage>
       car = Image.asset('assets/labo.png',
           height: 42, color: bg, colorBlendMode: BlendMode.multiply);
     } else {
-      car = const Icon(Icons.local_taxi, size: 40, color: Brand.rind);
+      car = Icon(Icons.local_taxi, size: 40, color: Brand.accent);
     }
     return Semantics(
       button: true,
@@ -801,7 +810,7 @@ class _HomePageState extends State<HomePage>
             color: bg,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: selected ? Brand.rind : Brand.line,
+              color: selected ? Brand.accent : Brand.line,
               width: selected ? 2 : 1,
             ),
           ),
@@ -815,7 +824,7 @@ class _HomePageState extends State<HomePage>
                   overflow: TextOverflow.ellipsis,
                   style: man(14, weight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text(sum == null ? '—' : money(sum), style: unb(14, color: Brand.rind)),
+              Text(sum == null ? '—' : money(sum), style: unb(14, color: Brand.accent)),
             ],
           ),
         ),
@@ -832,7 +841,7 @@ class _HomePageState extends State<HomePage>
           style: OutlinedButton.styleFrom(
             foregroundColor: Brand.ink,
             disabledForegroundColor: Brand.ink,
-            side: BorderSide(color: Brand.line),
+            side: BorderSide(color: Brand.edge),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           ),
           icon: Icon(icon, size: 18),

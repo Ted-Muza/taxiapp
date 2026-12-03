@@ -153,6 +153,7 @@ class _SearchPageState extends State<SearchPage> {
                   decoration: BoxDecoration(
                     color: Brand.light,
                     borderRadius: BorderRadius.circular(14),
+                    border: Brand.outline,
                   ),
                   child: Row(
                     children: [
@@ -184,15 +185,15 @@ class _SearchPageState extends State<SearchPage> {
                   style: man(15, weight: FontWeight.w600),
                   decoration: InputDecoration(
                     hintText: t('search_hint'),
-                    prefixIcon: Icon(Icons.search, color: Brand.dark ? Brand.green : Brand.rind),
+                    prefixIcon: Icon(Icons.search, color: Brand.accent),
                     contentPadding: const EdgeInsets.symmetric(vertical: 14),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
+                      borderSide: BorderSide(color: Brand.accent, width: 2),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: Brand.dark ? Brand.green : Brand.rind, width: 2),
+                      borderSide: BorderSide(color: Brand.accent, width: 2),
                     ),
                   ),
                 ),

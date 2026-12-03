@@ -12,7 +12,7 @@ import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '1.0.15';
+const String appVersion = '1.0.16';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {
@@ -57,13 +57,13 @@ class MenuRow extends StatelessWidget {
       this.sub,
       this.trailing,
       this.onTap,
-      this.color = Brand.rind});
+      this.color});
   final IconData icon;
   final String title;
   final String? sub;
   final Widget? trailing;
   final VoidCallback? onTap;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +74,7 @@ class MenuRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(icon, color: color, size: 26),
+            Icon(icon, color: color ?? Brand.accent, size: 26),
             const SizedBox(width: 18),
             Expanded(
               child: Column(
@@ -283,7 +283,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       decoration:
                           const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
                       child: Text(name.characters.first.toUpperCase(),
-                          style: unb(38, weight: FontWeight.w800, color: Brand.rind)),
+                          style: unb(38, weight: FontWeight.w800, color: Brand.accent)),
                     ),
                     const SizedBox(height: 14),
                     Text(name,
@@ -316,7 +316,7 @@ class _ProfilePageState extends State<ProfilePage> {
               icon: Icons.card_giftcard,
               title: t('bonuses'),
               sub: t('bonuses_sub'),
-              trailing: Text(money(_bonus), style: unb(15, color: Brand.rind)),
+              trailing: Text(money(_bonus), style: unb(15, color: Brand.accent)),
             ),
             MenuRow(
               icon: Icons.payments_outlined,

@@ -147,7 +147,7 @@ class _LoginPageState extends State<LoginPage> {
       filled: true,
       fillColor: Brand.card,
       enabledBorder: border(Brand.line, 1),
-      focusedBorder: border(Brand.rind, 2),
+      focusedBorder: border(Brand.accent, 2),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
     );
   }
@@ -283,7 +283,7 @@ class _LoginPageState extends State<LoginPage> {
                     TextButton(
                       onPressed: _busy ? null : _back,
                       child: Text(t('change_number'),
-                          style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                          style: man(15, weight: FontWeight.w700, color: Brand.accent)),
                     ),
                   const SizedBox(height: 32),
                   SizedBox(
@@ -292,13 +292,13 @@ class _LoginPageState extends State<LoginPage> {
                       onPressed: callDispatcher,
                       style: FilledButton.styleFrom(
                         backgroundColor: Brand.successBg,
-                        foregroundColor: Brand.rind,
+                        foregroundColor: Brand.accent,
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
                       ),
                       icon: const Icon(Icons.phone_outlined),
                       label: Text(t('call_order'),
-                          style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                          style: man(15, weight: FontWeight.w700, color: Brand.accent)),
                     ),
                   ),
                 ],

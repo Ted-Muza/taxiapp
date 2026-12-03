@@ -276,7 +276,7 @@ class _OrderPageState extends State<OrderPage> {
           child: Text(left, style: man(15, weight: FontWeight.w600, color: Brand.grey)),
         ),
         if (sum != null && sum > 0)
-          Text("${money(sum)} ${t('sum')}", style: unb(15, color: Brand.rind)),
+          Text("${money(sum)} ${t('sum')}", style: unb(15, color: Brand.accent)),
       ],
     );
   }
@@ -313,7 +313,7 @@ class _OrderPageState extends State<OrderPage> {
         if (status.stateKind == 'finished') ...[
           const SizedBox(height: 16),
           if (_reviewSent)
-            Text(t('thanks'), style: man(15, weight: FontWeight.w700, color: Brand.rind))
+            Text(t('thanks'), style: man(15, weight: FontWeight.w700, color: Brand.accent))
           else ...[
             Text(t('rate_trip'), style: man(15, weight: FontWeight.w700)),
             Row(
@@ -350,12 +350,12 @@ class _OrderPageState extends State<OrderPage> {
                 child: OutlinedButton(
                   onPressed: _busy ? null : _sendReview,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Brand.rind,
-                    side: const BorderSide(color: Brand.rind),
+                    foregroundColor: Brand.accent,
+                    side: BorderSide(color: Brand.accent),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: Text(t('send'), style: man(15, weight: FontWeight.w700, color: Brand.rind)),
+                  child: Text(t('send'), style: man(15, weight: FontWeight.w700, color: Brand.accent)),
                 ),
               ),
             ],
@@ -390,7 +390,7 @@ class _OrderPageState extends State<OrderPage> {
             onPressed: _busy ? null : _cancel,
             style: OutlinedButton.styleFrom(
               foregroundColor: Brand.ink,
-              side: BorderSide(color: Brand.line),
+              side: BorderSide(color: Brand.edge),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
             child: Text(t('cancel'), style: man(15, weight: FontWeight.w700)),
@@ -444,7 +444,7 @@ class _OrderPageState extends State<OrderPage> {
                   color: Brand.successBg, shape: BoxShape.circle),
               child: Icon(
                   s.driverName.isEmpty ? Icons.headset_mic_outlined : Icons.person_outline,
-                  color: Brand.rind),
+                  color: Brand.accent),
             ),
             const SizedBox(width: 12),
             Expanded(
