@@ -65,7 +65,7 @@ class Settings:
 
     # СМС с кодом входа: "" (выключено) | tm | eskiz
     sms_provider: str = os.getenv("SMS_PROVIDER", "").strip().lower()
-    sms_text: str = os.getenv("SMS_TEXT", "Tarvuz Taxi: kirish kodi {code}")
+    sms_text: str = os.getenv("SMS_TEXT", "Kodni hech kimga bermang! Tarvuz Taxi mobil ilovasiga kirish uchun tasdiqlash kodi: {code}")
     eskiz_email: str = os.getenv("ESKIZ_EMAIL", "")
     eskiz_password: str = os.getenv("ESKIZ_PASSWORD", "")
     eskiz_from: str = os.getenv("ESKIZ_FROM", "4546")
