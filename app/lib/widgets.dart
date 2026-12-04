@@ -423,7 +423,14 @@ class MapFlyer {
 
   /// true — долетели; false — перебили (клиент взялся за карту или новый перелёт).
   Future<bool> flyTo(LatLng dest, double zoom) async {
-    _ctrl?.dispose();
+    // Старый перелёт убираем и ОБЯЗАТЕЛЬНО забываем. Раньше ссылка оставалась:
+    // если следующая точка совпадала с текущей (выход ниже по «meters < 1»),
+    // новый контроллер не создавался, и следующий вызов второй раз вызывал
+    // dispose() у уже закрытого — исключение. Оно глушилось в _locate(),
+    // поэтому кнопка «моё место» работала один раз и потом молча умирала.
+    final old = _ctrl;
+    _ctrl = null;
+    old?.dispose();
     final cam = map.camera;
     final start = cam.center;
     final z0 = cam.zoom;
@@ -448,6 +455,12 @@ class MapFlyer {
       return true;
     } on TickerCanceled {
       return false; // перебили новым перелётом или экран закрыли
+    } finally {
+      // долетели или перебили — контроллер больше не нужен
+      if (identical(_ctrl, ctrl)) {
+        _ctrl = null;
+        ctrl.dispose();
+      }
     }
   }
 
@@ -458,8 +471,9 @@ class MapFlyer {
   }
 
   void dispose() {
-    _ctrl?.dispose();
+    final c = _ctrl;
     _ctrl = null;
+    c?.dispose();
   }
 }
 
