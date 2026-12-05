@@ -108,6 +108,66 @@ void hideKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
 const InteractionOptions noRotate =
     InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate);
 
+/// Ввод короткого текста в нижней шторке: заголовок, крупное поле и одна
+/// большая кнопка «Saqlash». null — клиент передумал.
+Future<String?> showTextSheet(
+  BuildContext context, {
+  required String title,
+  String hint = '',
+  String initial = '',
+  int maxLength = 200,
+  int maxLines = 1,
+  IconData? icon,
+  TextCapitalization capitalization = TextCapitalization.sentences,
+}) {
+  final controller = TextEditingController(text: initial);
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(ctx).bottom + 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: Brand.successBg, shape: BoxShape.circle),
+                  child: Icon(icon, size: 20, color: Brand.dark ? Colors.white : Brand.rind),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(child: Text(title, style: unb(17))),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: maxLength,
+            minLines: maxLines > 1 ? 3 : 1,
+            maxLines: maxLines,
+            textCapitalization: capitalization,
+            style: man(16, weight: FontWeight.w600),
+            decoration: InputDecoration(hintText: hint),
+            onSubmitted: maxLines == 1 ? (v) => Navigator.of(ctx).pop(v.trim()) : null,
+          ),
+          const SizedBox(height: 8),
+          PrimaryButton(
+            text: t('save'),
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+          ),
+        ],
+      ),
+    ),
+  ).whenComplete(controller.dispose);
+}
+
 /// Синяя точка «я здесь».
 Marker myLocationMarker(LatLng p) => Marker(
       point: p,

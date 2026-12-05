@@ -63,9 +63,16 @@ class _TaxiAppState extends State<TaxiApp> with WidgetsBindingObserver {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       // Ключ меняется вместе с темой: так все экраны строятся заново в новых цветах.
-      builder: (context, child) => KeyedSubtree(
-        key: ValueKey<bool>(Brand.dark),
-        child: child ?? const SizedBox.shrink(),
+      // Ключ меняется вместе с темой: так все экраны строятся заново в новых цветах.
+      // Размер шрифта из настроек телефона ограничиваем (0,9–1,15): на Samsung с
+      // «крупным шрифтом» кнопки раньше разъезжались и вылезали за экран.
+      builder: (context, child) => MediaQuery.withClampedTextScaling(
+        minScaleFactor: 0.9,
+        maxScaleFactor: 1.15,
+        child: KeyedSubtree(
+          key: ValueKey<bool>(Brand.dark),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
       home: start,
     );

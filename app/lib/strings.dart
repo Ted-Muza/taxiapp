@@ -33,6 +33,10 @@ const Map<String, Map<String, String>> _texts = {
     'ru': 'Для этого маршрута нет доступных тарифов',
   },
   'comment': {'uz': 'Haydovchiga izoh', 'ru': 'Комментарий водителю'},
+  'comment_hint': {
+    'uz': "Masalan: podyezd 2, darvoza oldida kutaman",
+    'ru': 'Например: подъезд 2, жду у ворот',
+  },
   'order': {'uz': 'Buyurtma berish', 'ru': 'Заказать'},
   'sum': {'uz': "so'm", 'ru': 'сум'},
   'order_n': {'uz': 'Buyurtma №', 'ru': 'Заказ №'},

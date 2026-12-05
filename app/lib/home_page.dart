@@ -156,6 +156,13 @@ class _HomePageState extends State<HomePage>
     }, cancelOnError: true);
   }
 
+  /// Гасим инерцию карты после свайпа: любой move() от контроллера её прерывает.
+  /// Сдвиг на миллиметр не заметен глазу.
+  void _stopFling() {
+    final c = _map.camera;
+    _map.move(LatLng(c.center.latitude + 1e-9, c.center.longitude), c.zoom);
+  }
+
   /// Разрешение есть и GPS включён? Если нет — сразу открываем нужные настройки,
   /// без всплывающих сообщений.
   Future<bool> _gpsReady(bool byUser) async {
@@ -183,6 +190,7 @@ class _HomePageState extends State<HomePage>
     final no = ++_locateNo;
     _flyer.stop();
     _draggedSinceLocate = false;
+    if (byUser) _stopFling();
     try {
       if (!await _gpsReady(byUser)) return;
       _watchPosition();
@@ -468,28 +476,14 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _editComment() async {
-    final controller = TextEditingController(text: _comment);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(t('comment'), style: unb(16)),
-        content: TextField(
-          controller: controller,
-          maxLength: 300,
-          maxLines: 3,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(t('back')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(t('save')),
-          ),
-        ],
-      ),
+    final result = await showTextSheet(
+      context,
+      title: t('comment'),
+      hint: t('comment_hint'),
+      initial: _comment,
+      maxLength: 300,
+      maxLines: 4,
+      icon: Icons.chat_bubble_outline_rounded,
     );
     if (result != null && mounted) setState(() => _comment = result);
   }
@@ -545,6 +539,7 @@ class _HomePageState extends State<HomePage>
                 // Касание карты закрывает клавиатуру.
                 Listener(
                   onPointerDown: (_) {
+                    _draggedSinceLocate = true;
                     if (_landmarkFocus.hasFocus) _landmarkFocus.unfocus();
                   },
                   child: FlutterMap(
@@ -561,10 +556,11 @@ class _HomePageState extends State<HomePage>
                       _loadCars();
                     },
                     onPositionChanged: (camera, hasGesture) {
-                      if (hasGesture) {
-                        _draggedSinceLocate = true;
-                        _scheduleAddress();
-                      }
+                      // hasGesture бывает и у инерции после свайпа — поэтому
+                      // «клиент взялся за карту» ставим только по касанию пальцем
+                      // (Listener ниже), иначе кнопка «моё место» во время
+                      // скольжения карты сама себя отменяла.
+                      if (hasGesture) _scheduleAddress();
                     },
                   ),
                   children: [
@@ -601,7 +597,13 @@ class _HomePageState extends State<HomePage>
                       child: Row(
                         children: [
                           if (_step == _Step.pickSrc)
-                            Container(
+                            // Flexible + FittedBox: на узком экране плашки чуть
+                            // уменьшаются, а кнопка профиля не уезжает за край.
+                            Flexible(
+                              child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Container(
                               height: 48,
                               padding: const EdgeInsets.only(left: 4, right: 16),
                               decoration: BoxDecoration(
@@ -616,6 +618,8 @@ class _HomePageState extends State<HomePage>
                                   const BrandWordmark(size: 13),
                                 ],
                               ),
+                            ),
+                            ),
                             )
                           else
                             MapButton(
@@ -623,9 +627,14 @@ class _HomePageState extends State<HomePage>
                               tooltip: t('back'),
                               onPressed: _busy ? null : _back,
                             ),
+                          const SizedBox(width: 8),
                           const Spacer(),
                           if (_bonus > 0 && _step == _Step.pickSrc) ...[
-                            Container(
+                            Flexible(
+                              child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Container(
                               height: 48,
                               padding: const EdgeInsets.symmetric(horizontal: 14),
                               decoration: BoxDecoration(
@@ -646,6 +655,8 @@ class _HomePageState extends State<HomePage>
                                           color: const Color(0xFF101413))),
                                 ],
                               ),
+                            ),
+                            ),
                             ),
                             const SizedBox(width: 8),
                           ],
@@ -791,8 +802,7 @@ class _HomePageState extends State<HomePage>
       car = Image.asset('assets/${q.car}.png', height: 44);
     } else if (q.car == 'labo') {
       // у картинки белый фон — умножаем на цвет карточки, чтобы он слился
-      car = Image.asset('assets/labo.png',
-          height: 42, color: bg, colorBlendMode: BlendMode.multiply);
+      car = Image.asset('assets/labo.png', height: 42);
     } else {
       car = Icon(Icons.local_taxi, size: 40, color: Brand.accent);
     }

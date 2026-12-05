@@ -57,9 +57,63 @@ ThemeData buildTheme() {
     ),
     scaffoldBackgroundColor: Brand.milk,
   );
+  final accent = Brand.dark ? Brand.green : Brand.rind;
+  OutlineInputBorder box(Color c, [double w = 1.2]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: c, width: w),
+      );
   return base.copyWith(
     textTheme: GoogleFonts.manropeTextTheme(base.textTheme)
         .apply(bodyColor: Brand.ink, displayColor: Brand.ink),
+    // Все поля ввода — одинаковые «плашки» со скруглением, а не голая линия снизу.
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Brand.light,
+      hintStyle: man(15, color: Brand.grey),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: box(Brand.dark ? const Color(0x66FFFFFF) : Colors.transparent),
+      enabledBorder: box(Brand.dark ? const Color(0x66FFFFFF) : Colors.transparent),
+      focusedBorder: box(accent, 2),
+      errorBorder: box(Brand.danger),
+      focusedErrorBorder: box(Brand.danger, 2),
+      counterStyle: man(12, color: Brand.grey),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: accent,
+      selectionHandleColor: accent,
+      selectionColor: accent.withAlpha(70),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Brand.card,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titleTextStyle: unb(17),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: Brand.card,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      showDragHandle: true,
+      dragHandleColor: Brand.line,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: Brand.rind,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(96, 48),
+        textStyle: man(15, weight: FontWeight.w800),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: Brand.grey,
+        minimumSize: const Size(64, 48),
+        textStyle: man(15, weight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+    ),
   );
 }
 

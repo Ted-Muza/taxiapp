@@ -12,7 +12,7 @@ import 'strings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const String appVersion = '1.0.17';
+const String appVersion = '1.0.18';
 
 String prettyPhone(String p) {
   if (p.length == 12 && p.startsWith('998')) {
@@ -590,27 +590,13 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   Future<void> _editName() async {
-    final controller = TextEditingController(text: AppState.instance.name);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Brand.card,
-        title: Text(t('your_name'), style: unb(17)),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 60,
-          textCapitalization: TextCapitalization.words,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(t('back'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Brand.rind),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(t('save')),
-          ),
-        ],
-      ),
+    final value = await showTextSheet(
+      context,
+      title: t('your_name'),
+      initial: AppState.instance.name,
+      maxLength: 60,
+      icon: Icons.person_outline,
+      capitalization: TextCapitalization.words,
     );
     if (value == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
