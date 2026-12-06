@@ -594,79 +594,7 @@ class _HomePageState extends State<HomePage>
                     bottom: false,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Row(
-                        children: [
-                          if (_step == _Step.pickSrc)
-                            // Flexible + FittedBox: на узком экране плашки чуть
-                            // уменьшаются, а кнопка профиля не уезжает за край.
-                            Flexible(
-                              child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Container(
-                              height: 48,
-                              padding: const EdgeInsets.only(left: 4, right: 16),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: softShadow,
-                              ),
-                              child: Row(
-                                children: [
-                                  const LogoBadge(size: 40),
-                                  const SizedBox(width: 8),
-                                  const BrandWordmark(size: 13),
-                                ],
-                              ),
-                            ),
-                            ),
-                            )
-                          else
-                            MapButton(
-                              icon: Icons.arrow_back,
-                              tooltip: t('back'),
-                              onPressed: _busy ? null : _back,
-                            ),
-                          const SizedBox(width: 8),
-                          const Spacer(),
-                          if (_bonus > 0 && _step == _Step.pickSrc) ...[
-                            Flexible(
-                              child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Container(
-                              height: 48,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: softShadow,
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.card_giftcard,
-                                      size: 18, color: Brand.green),
-                                  const SizedBox(width: 6),
-                                  // Плашка всегда белая, поэтому и текст всегда тёмный
-                                  // (в тёмной теме Brand.ink белый и текст пропадал).
-                                  Text('${money(_bonus)} ${t('bonus')}',
-                                      style: man(13,
-                                          weight: FontWeight.w700,
-                                          color: const Color(0xFF101413))),
-                                ],
-                              ),
-                            ),
-                            ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          MapButton(
-                            icon: Icons.person_outline,
-                            tooltip: t('menu'),
-                            onPressed: _openMenu,
-                          ),
-                        ],
-                      ),
+                      child: _topBar(),
                     ),
                   ),
                 ),
@@ -688,6 +616,70 @@ class _HomePageState extends State<HomePage>
         ],
       ),
     );
+  }
+
+  /// Верхняя строка: логотип, бонусы, профиль. Размеры считаются от ширины
+  /// экрана (эталон — 400 dp), поэтому на маленьком и большом телефоне
+  /// пропорции одинаковые. Если места всё равно мало — плашки плавно ужимаются,
+  /// кнопка профиля всегда остаётся на экране.
+  Widget _topBar() {
+    return LayoutBuilder(builder: (context, box) {
+      final k = (box.maxWidth / 368).clamp(0.85, 1.3);
+      final h = 48 * k;
+      BoxDecoration chip() => BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(h / 2),
+            boxShadow: softShadow,
+          );
+      Widget fit(Widget child, Alignment align) => Flexible(
+            child: FittedBox(fit: BoxFit.scaleDown, alignment: align, child: child),
+          );
+      final left = _step == _Step.pickSrc
+          ? fit(
+              Container(
+                height: h,
+                padding: EdgeInsets.only(left: 4 * k, right: 16 * k),
+                decoration: chip(),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  LogoBadge(size: h - 8 * k),
+                  SizedBox(width: 8 * k),
+                  BrandWordmark(size: 16 * k),
+                ]),
+              ),
+              Alignment.centerLeft)
+          : MapButton(
+              icon: Icons.arrow_back,
+              tooltip: t('back'),
+              onPressed: _busy ? null : _back,
+            );
+      final bonus = (_bonus > 0 && _step == _Step.pickSrc)
+          ? fit(
+              Container(
+                height: h,
+                padding: EdgeInsets.symmetric(horizontal: 14 * k),
+                decoration: chip(),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.card_giftcard, size: 20 * k, color: Brand.green),
+                  SizedBox(width: 6 * k),
+                  // плашка всегда белая — текст всегда тёмный
+                  Text('${money(_bonus)} ${t('bonus')}',
+                      style: man(15 * k,
+                          weight: FontWeight.w800, color: const Color(0xFF101413))),
+                ]),
+              ),
+              Alignment.centerRight)
+          : null;
+      return Row(children: [
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [left, if (bonus != null) ...[SizedBox(width: 8 * k), bonus]],
+          ),
+        ),
+        SizedBox(width: 8 * k),
+        MapButton(icon: Icons.person_outline, tooltip: t('menu'), onPressed: _openMenu),
+      ]);
+    });
   }
 
   Widget _errorText() {

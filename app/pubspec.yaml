@@ -1,7 +1,7 @@
 name: taxi_client
 description: Tarvuz Taxi — клиентское приложение поверх Такси-Мастера.
 publish_to: "none"
-version: 1.0.18+30
+version: 1.0.19+31
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
