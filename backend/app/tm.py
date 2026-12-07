@@ -144,8 +144,11 @@ class TMClient:
 
     async def create_order(self, *, tariff_id: int, crew_group_id: int, phone: str,
                            customer: str, source_time: str, addresses: list[dict[str, Any]],
-                           comment: str) -> int:
-        data = await self.post_json("create_order2", {
+                           comment: str, attribute_ids: list[int] | None = None) -> int:
+        """[attribute_ids] — логические атрибуты заказа (метка для водителя в TMDriver).
+        Если Такси-Мастер не принял заказ с атрибутами, создаём его без них:
+        заказ клиента важнее метки."""
+        order: dict[str, Any] = {
             "source_time": source_time,
             "server_time_offset": 0,
             "is_prior": False,
@@ -157,7 +160,18 @@ class TMClient:
             "crew_group_id": crew_group_id,
             "tariff_id": tariff_id,
             "addresses": addresses,
-        })
+        }
+        if attribute_ids:
+            marked = {**order, "attribute_values": [
+                {"id": attr_id, "bool_value": True} for attr_id in attribute_ids]}
+            try:
+                data = await self.post_json("create_order2", marked)
+                return int(data["order_id"])
+            except TMError as exc:
+                # Ошибка = заказ не создан, поэтому повтор не даст дубля.
+                log.warning("Заказ с атрибутами %s не принят (%s) — создаём без них",
+                            attribute_ids, exc)
+        data = await self.post_json("create_order2", order)
         return int(data["order_id"])
 
     async def send_sms(self, phone: str, message: str) -> None:

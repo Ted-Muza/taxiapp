@@ -53,6 +53,9 @@ class Settings:
     tariff_labels: dict[int, tuple[str, str]] = _labels(os.getenv("TARIFF_LABELS", ""))
     crew_group_id: int = int(os.getenv("CREW_GROUP_ID", "2"))
     cancel_state_id: int = int(os.getenv("CANCEL_STATE_ID", "34"))
+    # Логические атрибуты, которые ставятся на каждый заказ из приложения, чтобы
+    # водитель видел метку в TMDriver (43 = «Заказ из приложения»). Пусто = не ставить.
+    order_attribute_ids: list[int] = _ints(os.getenv("ORDER_ATTRIBUTE_IDS", "43"))
 
     # Вход. Если список не пуст — пускаем только эти номера (закрытый тест).
     # Пустой список = войти может любой, кто подтвердил номер кодом из СМС.

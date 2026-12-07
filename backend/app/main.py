@@ -710,6 +710,7 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
         + ([address(body.dst, "Точка на карте (назначение)")] if body.dst is not None else []),
         comment=" ".join(x for x in ("[Приложение]", name and f"{name}.",
                                      price_note, body.comment.strip()) if x),
+        attribute_ids=settings.order_attribute_ids,
     )
     save_order(order_id, phone, body.tariff_id)
     return {"order_id": order_id}
