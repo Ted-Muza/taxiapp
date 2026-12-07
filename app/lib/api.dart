@@ -27,11 +27,13 @@ class GeoPoint {
 }
 
 class TariffQuote {
-  TariffQuote(this.tariffId, this.name, this.sum, this.car);
+  TariffQuote(this.tariffId, this.name, this.sum, this.car, {this.min = false});
   final int tariffId;
   final String name;
   final num? sum;
   final String car; // spark | cobalt | labo | box | ""
+  /// true — поездка без пункта B: [sum] это цена подачи, итог по таксометру
+  final bool min;
 }
 
 class AddressItem {
@@ -194,22 +196,24 @@ class Api {
         data['phone'] as String, (data['name'] as String?) ?? name);
   }
 
-  static Future<List<TariffQuote>> quote(GeoPoint src, GeoPoint dst) async {
+  /// [dst] == null — «Ketdik»: адрес клиент скажет водителю.
+  static Future<List<TariffQuote>> quote(GeoPoint src, GeoPoint? dst) async {
     final data = await _send('POST', '/api/quote',
-        body: {'src': src.toJson(), 'dst': dst.toJson()});
+        body: {'src': src.toJson(), if (dst != null) 'dst': dst.toJson()});
     final list = (data['tariffs'] as List<dynamic>? ?? <dynamic>[]);
     return list.map((dynamic e) {
       final m = e as Map<String, dynamic>;
       return TariffQuote(m['tariff_id'] as int, m['name'] as String, m['sum'] as num?,
-          (m['car'] as String?) ?? '');
+          (m['car'] as String?) ?? '',
+          min: m['min'] == true);
     }).toList();
   }
 
   static Future<int> createOrder(
-      GeoPoint src, GeoPoint dst, int tariffId, String comment) async {
+      GeoPoint src, GeoPoint? dst, int tariffId, String comment) async {
     final data = await _send('POST', '/api/orders', body: {
       'src': src.toJson(),
-      'dst': dst.toJson(),
+      if (dst != null) 'dst': dst.toJson(),
       'tariff_id': tariffId,
       'comment': comment,
     });

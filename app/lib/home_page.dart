@@ -315,6 +315,33 @@ class _HomePageState extends State<HomePage>
 
   Future<void> _confirmDst() => _setDestination(_centerPoint());
 
+  /// «Ketdik»: вызвать такси только с точкой подачи. Куда ехать, клиент скажет
+  /// водителю; цена — подача по тарифу, итог по таксометру.
+  Future<void> _goNow() async {
+    hideKeyboard();
+    final src = _centerPoint();
+    setState(() {
+      _src = src;
+      _dst = null;
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final quotes = await Api.quote(src, null);
+      if (!mounted) return;
+      setState(() {
+        _quotes = quotes;
+        _tariffId = quotes.isEmpty ? null : quotes.first.tariffId;
+        _step = _Step.choose;
+        _busy = false;
+      });
+      _touch();
+      _flyer.flyTo(LatLng(src.lat, src.lon), 16);
+    } catch (e) {
+      _fail(e);
+    }
+  }
+
   Future<void> _openMenu() async {
     hideKeyboard();
     await Navigator.of(context)
@@ -343,8 +370,8 @@ class _HomePageState extends State<HomePage>
   Future<void> _order() async {
     final tariff = _selected;
     final src = _src;
-    final dst = _dst;
-    if (tariff == null || src == null || dst == null) return;
+    final dst = _dst; // null — «Ketdik», без пункта B
+    if (tariff == null || src == null) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -353,12 +380,14 @@ class _HomePageState extends State<HomePage>
       final id = await Api.createOrder(src, dst, tariff.tariffId, _comment);
       await AppState.instance.setOrderInfo(
         src.text.isEmpty ? t('pickup_default') : src.text,
-        dst.text.isEmpty ? t('dest_default') : dst.text,
+        dst == null
+            ? t('dest_tell_driver')
+            : (dst.text.isEmpty ? t('dest_default') : dst.text),
         tariff.name,
         src.lat,
         src.lon,
       );
-      await AppState.instance.addRecent(dst.text, dst.lat, dst.lon);
+      if (dst != null) await AppState.instance.addRecent(dst.text, dst.lat, dst.lon);
       await AppState.instance.setActiveOrder(id);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
@@ -454,7 +483,10 @@ class _HomePageState extends State<HomePage>
   void _back() {
     setState(() {
       _error = null;
-      if (_step == _Step.choose) {
+      if (_step == _Step.choose && _dst == null) {
+        _step = _Step.pickSrc; // поездка без B: назад сразу к точке подачи
+        _src = null;
+      } else if (_step == _Step.choose) {
         _step = _Step.pickDst;
         _dst = null;
       } else if (_step == _Step.pickDst) {
@@ -768,6 +800,9 @@ class _HomePageState extends State<HomePage>
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        // Без пункта B: такси к точке на карте, куда ехать — скажете водителю.
+        PrimaryButton(text: t('go_now'), onPressed: _busy ? null : _goNow, busy: _busy),
       ];
     }
     return [
@@ -826,7 +861,10 @@ class _HomePageState extends State<HomePage>
                   overflow: TextOverflow.ellipsis,
                   style: man(14, weight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text(sum == null ? '—' : money(sum), style: unb(14, color: Brand.accent)),
+              Text(sum == null ? '—' : (q.min ? t('price_from').replaceAll('{p}', money(sum)) : money(sum)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: unb(14, color: Brand.accent)),
             ],
           ),
         ),
@@ -859,8 +897,20 @@ class _HomePageState extends State<HomePage>
   List<Widget> _choosePanel() {
     final selected = _selected;
     final sum = selected?.sum;
+    final open = _dst == null;
     return [
       Text(t('choose_tariff'), style: unb(17)),
+      if (open) ...[
+        const SizedBox(height: 6),
+        Row(children: [
+          Icon(Icons.info_outline, size: 16, color: Brand.grey),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(t('open_trip_note'),
+                style: man(13, weight: FontWeight.w600, color: Brand.grey)),
+          ),
+        ]),
+      ],
       const SizedBox(height: 12),
       if (_quotes.isEmpty)
         Text(t('no_tariffs'), style: man(15))
@@ -890,7 +940,11 @@ class _HomePageState extends State<HomePage>
       _errorText(),
       PrimaryButton(
         text: t('order'),
-        trailing: sum == null ? null : "${money(sum)} ${t('sum')}",
+        trailing: sum == null
+            ? null
+            : (open
+                ? t('price_from').replaceAll('{p}', money(sum))
+                : "${money(sum)} ${t('sum')}"),
         onPressed: selected == null ? null : _order,
         busy: _busy,
       ),

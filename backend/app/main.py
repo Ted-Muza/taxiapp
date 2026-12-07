@@ -614,7 +614,9 @@ async def cars(request: Request, lat: float = Query(ge=-90, le=90),
 
 class QuoteIn(BaseModel):
     src: Point
-    dst: Point
+    # Без пункта B («Ketdik»): клиент назовёт адрес водителю, показываем цену подачи
+    # (минимальную по тарифу) — сумма окончательно считается по таксометру.
+    dst: Point | None = None
 
 
 def now_tm() -> str:
@@ -635,14 +637,16 @@ async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_ph
                 client: TMClient = Depends(tm)):
     """Цена поездки по каждому разрешённому тарифу."""
     rate_limit("quote:" + phone, limit=30, window_sec=60)
-    km = road_km(body.src, body.dst)
+    open_trip = body.dst is None
+    dst = body.dst or body.src
+    km = 0.0 if open_trip else road_km(body.src, dst)
     result = []
     for tariff in await allowed_tariffs(request, client):
         try:
             cost = await client.calc_cost(
                 tariff_id=tariff["id"], crew_group_id=settings.crew_group_id,
                 phone=phone, source_time=now_tm(),
-                src=(body.src.lat, body.src.lon), dst=(body.dst.lat, body.dst.lon),
+                src=(body.src.lat, body.src.lon), dst=(dst.lat, dst.lon),
                 distance_km=km,
             )
         except TMError:
@@ -650,8 +654,8 @@ async def quote(body: QuoteIn, request: Request, phone: str = Depends(current_ph
         label, car = settings.tariff_labels.get(tariff["id"], ("", ""))
         result.append({"tariff_id": tariff["id"],
                        "name": label or tariff["name"].strip(),
-                       "car": car, "sum": cost.get("sum")})
-    return {"tariffs": result, "distance_km": km}
+                       "car": car, "sum": cost.get("sum"), "min": open_trip})
+    return {"tariffs": result, "distance_km": km, "open": open_trip}
 
 
 def road_km(src: "Point", dst: "Point") -> float | None:
@@ -667,7 +671,7 @@ def road_km(src: "Point", dst: "Point") -> float | None:
 
 class OrderIn(BaseModel):
     src: Point
-    dst: Point
+    dst: Point | None = None  # None — «Ketdik»: адрес клиент скажет водителю
     tariff_id: int
     comment: str = Field(default="", max_length=300)
 
@@ -685,9 +689,10 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
     name = client_name(phone)
     # Цена, которую клиент видел в приложении, и расстояние — в комментарий заказа,
     # чтобы диспетчер и водитель видели ту же сумму.
-    km = road_km(body.src, body.dst)
-    price_note = ""
-    if km is not None:
+    km = None if body.dst is None else road_km(body.src, body.dst)
+    price_note = "Без адреса назначения: клиент скажет водителю, оплата по таксометру." \
+        if body.dst is None else ""
+    if km is not None and body.dst is not None:
         try:
             cost = await client.calc_cost(
                 tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
@@ -701,8 +706,8 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
     order_id = await client.create_order(
         tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
         phone=phone, customer=name, source_time=now_tm(),
-        addresses=[address(body.src, "Точка на карте (подача)"),
-                   address(body.dst, "Точка на карте (назначение)")],
+        addresses=[address(body.src, "Точка на карте (подача)")]
+        + ([address(body.dst, "Точка на карте (назначение)")] if body.dst is not None else []),
         comment=" ".join(x for x in ("[Приложение]", name and f"{name}.",
                                      price_note, body.comment.strip()) if x),
     )

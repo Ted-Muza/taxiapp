@@ -199,14 +199,33 @@ def test_quote_returns_allowed_active_tariffs(client):
     r = client.post("/api/quote", json=ROUTE, headers=auth(client))
     assert r.status_code == 200
     assert r.json()["tariffs"] == [
-        {"tariff_id": 46, "name": "Ekonom", "car": "spark", "sum": 6800},
-        {"tariff_id": 3, "name": "Комфорт день", "car": "", "sum": 9000},
+        {"tariff_id": 46, "name": "Ekonom", "car": "spark", "sum": 6800, "min": False},
+        {"tariff_id": 3, "name": "Комфорт день", "car": "", "sum": 9000, "min": False},
     ]
     # расстояние считаем сами: ~1 км по прямой × 1,3
     assert calls[0][1]["analyze_route"] is False
     assert 1.0 < calls[0][1]["distance_city"] < 1.6
     assert r.json()["distance_km"] == calls[0][1]["distance_city"]
     assert calls[0][1]["phone"] == "998998998525"
+
+
+def test_quote_without_destination(client):
+    # «Ketdik»: пункта B нет — цена подачи по нулевому расстоянию
+    r = client.post("/api/quote", json={"src": ROUTE["src"]}, headers=auth(client))
+    assert r.status_code == 200
+    assert r.json()["open"] is True
+    assert all(t["min"] is True for t in r.json()["tariffs"])
+    assert calls[0][1]["distance_city"] == 0
+    assert calls[0][1]["dest_lat"] == ROUTE["src"]["lat"]
+
+
+def test_order_without_destination(client):
+    r = client.post("/api/orders", json={"src": ROUTE["src"], "tariff_id": 46},
+                    headers=auth(client))
+    assert r.json() == {"order_id": 225686}
+    sent = calls[-1][1]
+    assert len(sent["addresses"]) == 1
+    assert "Без адреса назначения" in sent["comment"]
 
 
 def test_far_trip_costs_more_distance(client):

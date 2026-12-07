@@ -17,6 +17,13 @@ const Map<String, Map<String, String>> _texts = {
   'landmark': {'uz': "Mo'ljal (ixtiyoriy)", 'ru': 'Ориентир (необязательно)'},
   'from_here': {'uz': 'Shu yerdan', 'ru': 'Отсюда'},
   'to_here': {'uz': 'Shu yerga', 'ru': 'Сюда'},
+  'go_now': {'uz': 'Ketdik', 'ru': 'Поехали'},
+  'dest_tell_driver': {'uz': 'Manzilni haydovchiga aytasiz', 'ru': 'Адрес скажете водителю'},
+  'open_trip_note': {
+    'uz': "Manzilni haydovchiga aytasiz. Narx — boshlang'ich, yakuniy summa taksometr bo'yicha",
+    'ru': 'Адрес скажете водителю. Цена — стартовая, итог по таксометру',
+  },
+  'price_from': {'uz': "{p} so'mdan", 'ru': 'от {p} сум'},
   'dst_pin': {'uz': 'Manzil', 'ru': 'Куда'},
   'details': {'uz': 'Tafsilotlar', 'ru': 'Детали'},
   'cost': {'uz': 'Narxi', 'ru': 'Стоимость'},
