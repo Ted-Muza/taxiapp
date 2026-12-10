@@ -1,0 +1,57 @@
+name: iPhone status (App Store Connect)
+
+# Показывает, что Apple видит по Tarvuz Taxi: приложение, сборки и их состояние, группы TestFlight.
+# Ничего не меняет. Запуск вручную.
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+    steps:
+      - run: pip install --quiet pyjwt cryptography requests
+      - name: Ask App Store Connect
+        shell: python
+        run: |
+          import os, time, jwt, requests
+          key = os.environ["ASC_API_KEY_P8"].replace("\r", "")
+          tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()),
+                            "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          H = {"Authorization": f"Bearer {tok}"}
+          api = "https://api.appstoreconnect.apple.com/v1"
+          def get(path, **params):
+              r = requests.get(api + path, headers=H, params=params, timeout=30)
+              if r.status_code != 200:
+                  print("ERROR", r.status_code, r.text[:500]); raise SystemExit(1)
+              return r.json()
+          apps = get("/apps", **{"filter[bundleId]": "uz.tarvuztaxi.app"})["data"]
+          if not apps:
+              print("Приложение uz.tarvuztaxi.app не найдено"); raise SystemExit(1)
+          app = apps[0]; aid = app["id"]
+          print("APP:", app["attributes"]["name"], "| id", aid, "| sku", app["attributes"].get("sku"))
+          builds = get("/builds", **{"filter[app]": aid, "sort": "-uploadedDate", "limit": 10,
+                                      "fields[builds]": "version,processingState,uploadedDate,expired,usesNonExemptEncryption"})["data"]
+          print(f"BUILDS ({len(builds)}):")
+          for b in builds:
+              a = b["attributes"]
+              print("  build", a["version"], "|", a["processingState"], "| uploaded", a["uploadedDate"],
+                    "| expired", a["expired"], "| encryption", a.get("usesNonExemptEncryption"))
+              try:
+                  d = get(f"/builds/{b['id']}/buildBetaDetail")["data"]["attributes"]
+                  print("     internal:", d.get("internalBuildState"), "| external:", d.get("externalBuildState"))
+              except SystemExit:
+                  pass
+          groups = get("/betaGroups", **{"filter[app]": aid})["data"]
+          print(f"TESTFLIGHT GROUPS ({len(groups)}):")
+          for g in groups:
+              n = len(get(f"/betaGroups/{g['id']}/betaTesters")["data"])
+              print("  ", g["attributes"]["name"], "| internal", g["attributes"].get("isInternalGroup"), "| testers", n)
+          vers = get(f"/apps/{aid}/appStoreVersions")["data"]
+          for v in vers:
+              print("APP STORE VERSION:", v["attributes"]["versionString"], "|", v["attributes"].get("appStoreState"))
