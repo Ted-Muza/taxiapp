@@ -81,7 +81,9 @@ jobs:
 
       - name: Launcher icon
         continue-on-error: true
-        run: dart run flutter_launcher_icons
+        run: |
+          sed -i -E 's/^  ios: true$/  ios: false/' pubspec.yaml
+          dart run flutter_launcher_icons
 
       # Ошибки анализатора выводим как аннотации, чтобы их было видно без чтения лога.
       - name: Analyze
