@@ -4,8 +4,8 @@ name: iPhone release (TestFlight)
 # Запуск вручную: Actions -> "iPhone release (TestFlight)" -> Run workflow.
 # Папки ios в репозитории нет — создаём её при сборке, как и android.
 #
-# Секреты репозитория (те же значения, что в delivery-platform):
-#   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_KEY_P8 (весь текст файла AuthKey_XXXX.p8)
+# Team ID (Express-BG) вписан ниже: 4CR47XFL78. Секреты репозитория (те же значения, что в delivery-platform):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_KEY_P8 (весь текст файла AuthKey_XXXX.p8)
 # Ключ App Store Connect должен иметь роль Admin: Xcode с ним сам создаёт сертификат и профиль.
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
       run:
         working-directory: app
     env:
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '4CR47XFL78' }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
