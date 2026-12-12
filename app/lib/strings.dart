@@ -74,9 +74,9 @@ const Map<String, Map<String, String>> _texts = {
   'name_hint': {'uz': 'Masalan, Aziz', 'ru': 'Например, Азиз'},
   'need_name': {'uz': 'Ismingizni kiriting', 'ru': 'Введите имя'},
   'enter_phone': {'uz': 'Telefon raqamingizni kiriting', 'ru': 'Введите номер телефона'},
-  'test_note': {
-    'uz': 'Sinov versiyasi: faqat ruxsat berilgan raqamlar',
-    'ru': 'Тестовая версия: вход только для разрешённых номеров',
+  'login_note': {
+    'uz': 'Kirish uchun SMS orqali kod yuboramiz',
+    'ru': 'Для входа мы отправим код по SMS',
   },
   'continue': {'uz': 'Davom etish', 'ru': 'Продолжить'},
   'call_order': {'uz': "Qo'ng'iroq orqali buyurtma: 1057", 'ru': 'Заказ по телефону: 1057'},

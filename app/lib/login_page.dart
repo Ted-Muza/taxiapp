@@ -212,7 +212,7 @@ class _LoginPageState extends State<LoginPage> {
                         style: unb(24,
                             weight: FontWeight.w800, color: Colors.white, height: 1.25)),
                     const SizedBox(height: 10),
-                    Text(_method == 'sms' ? '+$_sentPhone' : t('test_note'),
+                    Text(_method == null ? t('login_note') : '+$_sentPhone',
                         style: man(15, color: Brand.headerSub, height: 1.45)),
                   ],
                 ),
