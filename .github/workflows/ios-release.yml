@@ -67,6 +67,7 @@ jobs:
           $B -c "Set :CFBundleDisplayName Tarvuz Taxi" $PL
           $B -c "Set :CFBundleName Tarvuz Taxi" $PL
           $B -c "Add :NSLocationWhenInUseUsageDescription string Taksini turgan joyingizga chaqirish uchun / Чтобы вызвать такси туда, где вы находитесь" $PL
+          $B -c "Add :NSLocationAlwaysAndWhenInUseUsageDescription string Taksini turgan joyingizga chaqirish uchun / Чтобы вызвать такси туда, где вы находитесь" $PL
           $B -c "Add :ITSAppUsesNonExemptEncryption bool false" $PL
           $B -c "Add :LSApplicationQueriesSchemes array" $PL
           $B -c "Add :LSApplicationQueriesSchemes:0 string tel" $PL
