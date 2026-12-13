@@ -834,7 +834,7 @@ class AnimatedRouteLayer extends StatefulWidget {
 class _AnimatedRouteLayerState extends State<AnimatedRouteLayer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))
         ..forward();
   late List<double> _cum = _measure(widget.points);
 
