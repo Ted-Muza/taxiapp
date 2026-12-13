@@ -197,6 +197,30 @@ class Api {
   }
 
   /// [dst] == null — «Ketdik»: адрес клиент скажет водителю.
+  /// Маршрут по дорогам от A до B (OSRM). Если сервис недоступен —
+  /// прямая линия, чтобы на карте всё равно было видно направление.
+  static Future<List<LatLng>> route(GeoPoint a, GeoPoint b) async {
+    final from = LatLng(a.lat, a.lon);
+    final to = LatLng(b.lat, b.lon);
+    final straight = <LatLng>[from, to];
+    try {
+      final uri = Uri.parse('https://router.project-osrm.org/route/v1/driving/'
+          '${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson');
+      final r = await _http.get(uri).timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return straight;
+      final routes = (jsonDecode(r.body) as Map<String, dynamic>)['routes'] as List;
+      if (routes.isEmpty) return straight;
+      final coords = (routes.first as Map)['geometry']['coordinates'] as List;
+      final pts = <LatLng>[
+        for (final c in coords)
+          LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()),
+      ];
+      return pts.length < 2 ? straight : <LatLng>[from, ...pts, to];
+    } catch (_) {
+      return straight;
+    }
+  }
+
   static Future<List<TariffQuote>> quote(GeoPoint src, GeoPoint? dst) async {
     final data = await _send('POST', '/api/quote',
         body: {'src': src.toJson(), if (dst != null) 'dst': dst.toJson()});

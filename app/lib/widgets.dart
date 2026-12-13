@@ -819,3 +819,89 @@ class _PulseRingsState extends State<PulseRings> with SingleTickerProviderStateM
     );
   }
 }
+
+
+/// Маршрут A→B, который плавно «прорисовывается» от точки подачи к точке
+/// назначения. Новый список точек — анимация начинается заново.
+class AnimatedRouteLayer extends StatefulWidget {
+  const AnimatedRouteLayer({super.key, required this.points});
+  final List<LatLng> points;
+
+  @override
+  State<AnimatedRouteLayer> createState() => _AnimatedRouteLayerState();
+}
+
+class _AnimatedRouteLayerState extends State<AnimatedRouteLayer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+        ..forward();
+  late List<double> _cum = _measure(widget.points);
+
+  static List<double> _measure(List<LatLng> pts) {
+    const d = Distance();
+    final cum = <double>[0];
+    for (var i = 1; i < pts.length; i++) {
+      cum.add(cum.last + d(pts[i - 1], pts[i]));
+    }
+    return cum;
+  }
+
+  @override
+  void didUpdateWidget(AnimatedRouteLayer old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.points, widget.points)) {
+      _cum = _measure(widget.points);
+      _c.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  /// Начало маршрута длиной [t] от всей длины (0..1).
+  List<LatLng> _prefix(double t) {
+    final pts = widget.points;
+    if (pts.length < 2 || t >= 1) return pts;
+    final target = _cum.last * t;
+    final out = <LatLng>[pts.first];
+    for (var i = 1; i < pts.length; i++) {
+      if (_cum[i] <= target) {
+        out.add(pts[i]);
+        continue;
+      }
+      final seg = _cum[i] - _cum[i - 1];
+      final f = seg <= 0 ? 0.0 : (target - _cum[i - 1]) / seg;
+      final a = pts[i - 1], b = pts[i];
+      out.add(LatLng(a.latitude + (b.latitude - a.latitude) * f,
+          a.longitude + (b.longitude - a.longitude) * f));
+      break;
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final pts = _prefix(Curves.easeInOutCubic.transform(_c.value));
+        if (pts.length < 2) return const SizedBox.shrink();
+        return PolylineLayer(polylines: <Polyline>[
+          Polyline(
+            points: pts,
+            strokeWidth: 5,
+            color: Brand.dark ? Colors.white : Brand.rind,
+            borderStrokeWidth: 2,
+            borderColor: Brand.dark ? const Color(0xCC0F1412) : Colors.white,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        ]);
+      },
+    );
+  }
+}

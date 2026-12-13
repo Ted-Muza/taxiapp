@@ -38,6 +38,7 @@ class _HomePageState extends State<HomePage>
   GeoPoint? _src;
   GeoPoint? _dst;
   List<TariffQuote> _quotes = <TariffQuote>[];
+  List<LatLng> _route = const <LatLng>[];
   int? _tariffId;
   String _comment = '';
   bool _busy = false;
@@ -288,6 +289,7 @@ class _HomePageState extends State<HomePage>
     if (src == null) return;
     setState(() {
       _dst = dst;
+      _route = const <LatLng>[];
       _landmark.clear();
       _busy = true;
       _error = null;
@@ -302,15 +304,27 @@ class _HomePageState extends State<HomePage>
         _busy = false;
       });
       _touch();
-      _map.fitCamera(CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints(
-            [LatLng(src.lat, src.lon), LatLng(dst.lat, dst.lon)]),
-        padding: const EdgeInsets.all(80),
-        maxZoom: 16,
-      ));
+      _fitRoute([LatLng(src.lat, src.lon), LatLng(dst.lat, dst.lon)]);
+      _loadRoute(src, dst);
     } catch (e) {
       _fail(e);
     }
+  }
+
+  void _fitRoute(List<LatLng> pts) {
+    _map.fitCamera(CameraFit.bounds(
+      bounds: LatLngBounds.fromPoints(pts),
+      padding: const EdgeInsets.all(80),
+      maxZoom: 16,
+    ));
+  }
+
+  /// Маршрут по дорогам; рисуется анимацией, если клиент всё ещё на этом шаге.
+  Future<void> _loadRoute(GeoPoint src, GeoPoint dst) async {
+    final pts = await Api.route(src, dst);
+    if (!mounted || !identical(_dst, dst) || _step != _Step.choose) return;
+    setState(() => _route = pts);
+    _fitRoute(pts);
   }
 
   Future<void> _confirmDst() => _setDestination(_centerPoint());
@@ -598,6 +612,8 @@ class _HomePageState extends State<HomePage>
                   children: [
                     const BaseMap(),
                     if (_step == _Step.pickSrc) LiveCarsLayer(cars: _cars),
+                    if (_step == _Step.choose && _dst != null && _route.length >= 2)
+                      AnimatedRouteLayer(points: _route),
                     MarkerLayer(markers: _markers()),
                   ],
                 ),
