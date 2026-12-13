@@ -239,26 +239,32 @@ class LogoPin extends StatelessWidget {
 }
 
 /// Маркер-знак для MarkerLayer: точка метки стоит ровно на координате.
-Marker logoMarker(LatLng point) {
+Marker logoMarker(LatLng point, {VoidCallback? onTap}) {
   return Marker(
     point: point,
     width: LogoPin.width,
     height: LogoPin.height * 2 - 10,
     alignment: Alignment.center,
     rotate: true,
-    child: const Align(alignment: Alignment.topCenter, child: LogoPin()),
+    child: Align(
+        alignment: Alignment.topCenter,
+        child: GestureDetector(
+            behavior: HitTestBehavior.opaque, onTap: onTap, child: const LogoPin())),
   );
 }
 
 /// Точка назначения «Manzil»: точка пина стоит ровно на координате.
-Marker destinationMarker(LatLng point) {
+Marker destinationMarker(LatLng point, {VoidCallback? onTap}) {
   return Marker(
     point: point,
     width: DestinationPin.width,
     height: DestinationPin.height * 2 - 10,
     alignment: Alignment.center,
     rotate: true,
-    child: const Align(alignment: Alignment.topCenter, child: DestinationPin()),
+    child: Align(
+        alignment: Alignment.topCenter,
+        child: GestureDetector(
+            behavior: HitTestBehavior.opaque, onTap: onTap, child: const DestinationPin())),
   );
 }
 

@@ -39,6 +39,10 @@ class _HomePageState extends State<HomePage>
   GeoPoint? _dst;
   List<TariffQuote> _quotes = <TariffQuote>[];
   List<LatLng> _route = const <LatLng>[];
+  // Правка точки нажатием на её значок: что было до правки (для «назад»).
+  GeoPoint? _editSrcOld; // меняем A, B остаётся
+  GeoPoint? _editDstKeep;
+  GeoPoint? _editDstOld; // меняем B
   int? _tariffId;
   String _comment = '';
   bool _busy = false;
@@ -327,7 +331,57 @@ class _HomePageState extends State<HomePage>
     _fitRoute(pts);
   }
 
-  Future<void> _confirmDst() => _setDestination(_centerPoint());
+  Future<void> _confirmDst() {
+    _editDstOld = null;
+    return _setDestination(_centerPoint());
+  }
+
+  /// Нажали на значок B: карта встаёт на него, двигаем и подтверждаем заново.
+  void _editDst() {
+    final dst = _dst;
+    if (dst == null || _busy || _step != _Step.choose) return;
+    setState(() {
+      _editDstOld = dst;
+      _draggedSinceLocate = true;
+      _step = _Step.pickDst;
+      _route = const <LatLng>[];
+      _addr = dst.text;
+      _error = null;
+    });
+    _flyer.flyTo(LatLng(dst.lat, dst.lon), 16);
+    _touch();
+  }
+
+  /// Нажали на значок A: меняем место подачи, точка B сохраняется.
+  void _editSrc() {
+    final src = _src;
+    if (src == null || _busy || _step != _Step.choose) return;
+    setState(() {
+      _editSrcOld = src;
+      _draggedSinceLocate = true;
+      _editDstKeep = _dst;
+      _step = _Step.pickSrc;
+      _src = null;
+      _route = const <LatLng>[];
+      _addr = src.text;
+      _error = null;
+    });
+    _flyer.flyTo(LatLng(src.lat, src.lon), 16);
+    _touch();
+  }
+
+  /// Новое место подачи выбрано; B прежняя (или поездка без B).
+  Future<void> _confirmSrcEdit() async {
+    final keep = _editDstKeep;
+    final src = _centerPoint();
+    _editSrcOld = null;
+    _editDstKeep = null;
+    if (keep == null) return _goNow();
+    setState(() => _src = src);
+    await _setDestination(keep);
+  }
+
+  bool get _editingSrc => _editSrcOld != null && _step == _Step.pickSrc;
 
   /// «Ketdik»: вызвать такси только с точкой подачи. Куда ехать, клиент скажет
   /// водителю; цена — подача по тарифу, итог по таксометру.
@@ -482,6 +536,9 @@ class _HomePageState extends State<HomePage>
       _step = _Step.pickSrc;
       _src = null;
       _dst = null;
+      _editSrcOld = null;
+      _editDstKeep = null;
+      _editDstOld = null;
       _quotes = <TariffQuote>[];
       _tariffId = null;
       _comment = '';
@@ -495,6 +552,28 @@ class _HomePageState extends State<HomePage>
   }
 
   void _back() {
+    // Отмена правки точки: возвращаем прежние A и B.
+    final oldSrc = _editSrcOld;
+    if (oldSrc != null && _step == _Step.pickSrc) {
+      final keep = _editDstKeep;
+      _editSrcOld = null;
+      _editDstKeep = null;
+      setState(() => _src = oldSrc);
+      if (keep != null) {
+        _setDestination(keep);
+      } else {
+        _flyer.flyTo(LatLng(oldSrc.lat, oldSrc.lon), 16).then((_) {
+          if (mounted) _goNow();
+        });
+      }
+      return;
+    }
+    final oldDst = _editDstOld;
+    if (oldDst != null && _step == _Step.pickDst) {
+      _editDstOld = null;
+      _setDestination(oldDst);
+      return;
+    }
     setState(() {
       _error = null;
       if (_step == _Step.choose && _dst == null) {
@@ -540,9 +619,12 @@ class _HomePageState extends State<HomePage>
     final dst = _dst;
     // пока выбираем «куда», пин стоит в центре экрана — второй не рисуем
     if (dst != null && _step == _Step.choose) {
-      markers.add(destinationMarker(LatLng(dst.lat, dst.lon)));
+      markers.add(destinationMarker(LatLng(dst.lat, dst.lon), onTap: _editDst));
     }
-    if (src != null && _step != _Step.pickSrc) markers.add(logoMarker(LatLng(src.lat, src.lon)));
+    if (src != null && _step != _Step.pickSrc) {
+      markers.add(logoMarker(LatLng(src.lat, src.lon),
+          onTap: _step == _Step.choose ? _editSrc : null));
+    }
     final me = _fix;
     if (me != null) markers.insert(0, myLocationMarker(LatLng(me.latitude, me.longitude)));
     return markers;
@@ -555,7 +637,7 @@ class _HomePageState extends State<HomePage>
     // При открытой клавиатуре «назад» сначала только закрывает её.
     final typing = _landmarkFocus.hasFocus;
     return PopScope(
-      canPop: _step == _Step.pickSrc && !typing,
+      canPop: _step == _Step.pickSrc && !typing && !_editingSrc,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_landmarkFocus.hasFocus) {
@@ -682,7 +764,7 @@ class _HomePageState extends State<HomePage>
       Widget fit(Widget child, Alignment align) => Flexible(
             child: FittedBox(fit: BoxFit.scaleDown, alignment: align, child: child),
           );
-      final left = _step == _Step.pickSrc
+      final left = _step == _Step.pickSrc && !_editingSrc
           ? fit(
               Container(
                 height: h,
@@ -794,6 +876,10 @@ class _HomePageState extends State<HomePage>
         _landmarkField(),
         const SizedBox(height: 12),
         _errorText(),
+        if (_editingSrc)
+          PrimaryButton(
+              text: t('from_here'), onPressed: _busy ? null : _confirmSrcEdit, busy: _busy)
+        else ...[
         SizedBox(
           height: 60,
           child: FilledButton(
@@ -819,6 +905,7 @@ class _HomePageState extends State<HomePage>
         const SizedBox(height: 10),
         // Без пункта B: такси к точке на карте, куда ехать — скажете водителю.
         PrimaryButton(text: t('go_now'), onPressed: _busy ? null : _goNow, busy: _busy),
+        ],
       ];
     }
     return [
