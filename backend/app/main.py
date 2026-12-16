@@ -8,6 +8,7 @@ import logging
 import hmac
 import json
 import math
+import os
 import secrets
 import sqlite3
 import time
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -294,6 +296,45 @@ async def login_verify(body: LoginVerifyIn, request: Request):
             raise wrong
         _codes.pop(phone, None)
     save_client(phone, name)
+    request.app.state.cache.pop(f"me:{phone}", None)
+    return {"token": make_token(phone), "phone": phone, "name": name}
+
+
+class TarvuzLoginIn(BaseModel):
+    go_token: str = Field(min_length=10, max_length=4000)
+
+
+# Сессия Tarvuz Go (суперапп Tarvuz) -> сессия такси. Клиент вводит код из СМС один раз,
+# в Tarvuz Go; посредник проверяет его сессию у Tarvuz Go (GET /clients/me) и выдаёт свой токен
+# на тот же номер. Секрет Tarvuz Go посреднику не нужен: решает ответ самого Tarvuz Go.
+TARVUZ_GO_API = os.getenv("TARVUZ_GO_API", "https://api.tarvuzgo.uz/api/v1").rstrip("/")
+
+
+@app.post("/api/login/tarvuz")
+async def login_tarvuz(body: TarvuzLoginIn, request: Request):
+    rate_limit("tarvuz:" + client_ip(request), limit=20, window_sec=60)
+    try:
+        async with httpx.AsyncClient(timeout=10) as http:
+            res = await http.get(f"{TARVUZ_GO_API}/clients/me",
+                                 headers={"Authorization": f"Bearer {body.go_token}"})
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Tarvuz Go недоступен, попробуйте позже") from exc
+    if res.status_code in (401, 403):
+        raise HTTPException(status_code=401, detail="Нужно войти заново")
+    if res.status_code != 200:
+        raise HTTPException(status_code=503, detail="Tarvuz Go недоступен, попробуйте позже")
+    profile = res.json()
+    phone = normalize_phone(str(profile.get("phone") or ""))
+    if not 9 <= len(phone) <= 15:
+        raise HTTPException(status_code=422, detail="В аккаунте нет номера телефона")
+    if not settings.phone_allowed(phone):
+        raise HTTPException(status_code=403, detail="Этот номер не допущен к тесту")
+    # в Tarvuz Go имя хранится как firstName / lastName
+    raw_name = profile.get("name") or " ".join(
+        str(profile.get(k) or "") for k in ("firstName", "lastName"))
+    name = " ".join(str(raw_name).split())[:60]
+    if len(name) >= 2:
+        save_client(phone, name)
     request.app.state.cache.pop(f"me:{phone}", None)
     return {"token": make_token(phone), "phone": phone, "name": name}
 

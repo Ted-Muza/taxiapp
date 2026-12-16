@@ -443,3 +443,44 @@ def test_delete_account_and_pages(client):
     for path in ("/privacy", "/delete-account"):
         r = client.get(path)
         assert r.status_code == 200 and "Tarvuz" in r.text
+
+
+# ---------- вход через сессию Tarvuz Go (суперапп) ----------
+
+
+def go_reply(status: int, body: dict):
+    """Подменяет ответ Tarvuz Go на GET /clients/me."""
+    real = httpx.AsyncClient
+
+    def factory(*args, **kwargs):
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path.endswith("/clients/me")
+            assert request.headers["Authorization"] == "Bearer go-session-token-123"
+            return httpx.Response(status, json=body)
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real(*args, **kwargs)
+    return factory
+
+
+def test_login_tarvuz_gives_taxi_token(client, monkeypatch):
+    monkeypatch.setattr("app.main.httpx.AsyncClient",
+                        go_reply(200, {"id": "c1", "phone": "+998901234567", "firstName": "Muza", "lastName": None}))
+    r = client.post("/api/login/tarvuz", json={"go_token": "go-session-token-123"})
+    assert r.status_code == 200, r.text
+    assert r.json()["phone"] == "998901234567"
+    assert r.json()["name"] == "Muza"
+    me = client.get("/api/me", headers={"Authorization": f"Bearer {r.json()['token']}"})
+    assert me.status_code == 200
+
+
+def test_login_tarvuz_rejects_dead_session(client, monkeypatch):
+    monkeypatch.setattr("app.main.httpx.AsyncClient", go_reply(401, {"message": "Unauthorized"}))
+    r = client.post("/api/login/tarvuz", json={"go_token": "go-session-token-123"})
+    assert r.status_code == 401
+
+
+def test_login_tarvuz_respects_allow_list(client, monkeypatch):
+    monkeypatch.setattr("app.main.httpx.AsyncClient",
+                        go_reply(200, {"id": "c2", "phone": "+998911111111", "name": "X"}))
+    r = client.post("/api/login/tarvuz", json={"go_token": "go-session-token-123"})
+    assert r.status_code == 403
