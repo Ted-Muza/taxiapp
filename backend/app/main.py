@@ -12,7 +12,10 @@ import math
 import os
 import secrets
 import sqlite3
+import sys
+import threading
 import time
+import traceback
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -33,8 +36,16 @@ from .tm import TMClient, TMError, TMUnavailable
 # ---------- база: какой заказ какому номеру принадлежит ----------
 
 
+_schema_ready: set[str] = set()
+# владелец заказа в памяти: статус заказа опрашивается каждые 3 секунды,
+# и ходить за этим на диск каждый раз незачем
+_owners: dict[int, str] = {}
+
+
 def db() -> sqlite3.Connection:
     conn = sqlite3.connect(settings.db_path)
+    if settings.db_path in _schema_ready:
+        return conn
     conn.execute(
         "CREATE TABLE IF NOT EXISTS orders ("
         "order_id INTEGER PRIMARY KEY, phone TEXT NOT NULL, created_at INTEGER NOT NULL)"
@@ -54,6 +65,7 @@ def db() -> sqlite3.Connection:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(saved_addresses)")}
     if "name" not in cols:  # своё название адреса («Onamning uyi»), появилось позже
         conn.execute("ALTER TABLE saved_addresses ADD COLUMN name TEXT NOT NULL DEFAULT ''")
+    _schema_ready.add(settings.db_path)
     return conn
 
 
@@ -71,6 +83,9 @@ def client_name(phone: str) -> str:
 
 def save_order(order_id: int, phone: str, tariff_id: int | None = None) -> None:
     """Запоминает владельца заказа; тариф не затираем, если его не передали."""
+    if tariff_id is None and _owners.get(order_id) == phone:
+        return  # уже записано — повторный опрос статуса на диск не пишет
+    _owners[order_id] = phone
     with db() as conn:
         conn.execute(
             "INSERT INTO orders (order_id, phone, created_at, tariff_id) VALUES (?, ?, ?, ?) "
@@ -95,9 +110,14 @@ def point(lat: Any, lon: Any) -> dict[str, float] | None:
 
 
 def order_owner(order_id: int) -> str | None:
+    known = _owners.get(order_id)
+    if known is not None:
+        return known
     with db() as conn:
         row = conn.execute("SELECT phone FROM orders WHERE order_id = ?",
                            (order_id,)).fetchone()
+    if row:
+        _owners[order_id] = row[0]
     return row[0] if row else None
 
 
@@ -137,8 +157,49 @@ async def lifespan(app: FastAPI):
     app.state.cache = {}
     _hits.clear()
     _codes.clear()
+    _owners.clear()
+    _schema_ready.clear()
+    stop = threading.Event()
+    beat = asyncio.create_task(_heartbeat())
+    threading.Thread(target=_watchdog, args=(threading.get_ident(), stop),
+                     name="stall-watchdog", daemon=True).start()
     yield
+    stop.set()
+    beat.cancel()
     await app.state.tm.close()
+
+
+# ---------- сторож зависаний ----------
+# Сервер обслуживает все запросы в одном потоке. Если какая-то операция надолго
+# его занимает, в это время не отвечает никто. Сторож замечает такие паузы и
+# записывает, на какой строке кода сервер стоял, — чтобы найти причину.
+
+_beat = [time.monotonic()]
+_stalls: deque[dict[str, Any]] = deque(maxlen=40)
+
+
+async def _heartbeat() -> None:
+    while True:
+        _beat[0] = time.monotonic()
+        await asyncio.sleep(0.2)
+
+
+def _watchdog(loop_thread: int, stop: threading.Event) -> None:
+    current: dict[str, Any] | None = None
+    while not stop.wait(0.25):
+        lag = time.monotonic() - _beat[0]
+        if lag < 1.0:
+            current = None
+            continue
+        if current is None:
+            frame = sys._current_frames().get(loop_thread)
+            stack = "".join(traceback.format_stack(frame)[-14:]) if frame else ""
+            current = {"at": datetime.now().isoformat(timespec="seconds"),
+                       "sec": round(lag, 1), "stack": stack}
+            _stalls.append(current)
+            logging.getLogger("uvicorn.error").warning("Сервер завис: %s", stack)
+        else:
+            current["sec"] = round(lag, 1)
 
 
 log = logging.getLogger("uvicorn.error")
@@ -338,6 +399,16 @@ async def login_tarvuz(body: TarvuzLoginIn, request: Request):
         save_client(phone, name)
     request.app.state.cache.pop(f"me:{phone}", None)
     return {"token": make_token(phone), "phone": phone, "name": name}
+
+
+@app.get("/api/debug/stalls")
+async def debug_stalls(request: Request):
+    """Последние зависания сервера. Только с самого сервера (не через интернет)."""
+    outside = request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for")
+    host = request.client.host if request.client else ""
+    if outside or host not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return {"now": datetime.now().isoformat(timespec="seconds"), "stalls": list(_stalls)}
 
 
 @app.get("/api/health")

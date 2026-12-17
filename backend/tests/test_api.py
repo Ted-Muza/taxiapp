@@ -503,3 +503,7 @@ def test_order_found_when_tm_answers_too_late(client):
             flags.clear()
         assert r.status_code == 200, (mode, r.text)
         assert r.json() == {"order_id": 777}
+
+
+def test_stall_log_is_local_only(client):
+    assert client.get("/api/debug/stalls", headers={"cf-connecting-ip": "1.2.3.4"}).status_code == 404
