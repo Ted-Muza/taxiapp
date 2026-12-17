@@ -445,7 +445,16 @@ class _HomePageState extends State<HomePage>
       _error = null;
     });
     try {
-      final id = await Api.createOrder(src, dst, tariff.tariffId, _comment);
+      int id;
+      try {
+        id = await Api.createOrder(src, dst, tariff.tariffId, _comment);
+      } catch (e) {
+        // Сервер ответил ошибкой или слишком долго молчал, но заказ мог уже
+        // уйти диспетчеру — проверяем, прежде чем показывать ошибку.
+        final int? found = await Api.activeOrder().catchError((Object _) => null);
+        if (found == null) rethrow;
+        id = found;
+      }
       await AppState.instance.setOrderInfo(
         src.text.isEmpty ? t('pickup_default') : src.text,
         dst == null

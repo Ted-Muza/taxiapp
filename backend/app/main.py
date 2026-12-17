@@ -5,6 +5,7 @@
 """
 import hashlib
 import logging
+import asyncio
 import hmac
 import json
 import math
@@ -735,16 +736,48 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
         if body.dst is None else ""
     if km is not None and body.dst is not None:
         try:
-            cost = await client.calc_cost(
+            # Цена в комментарии — справка для диспетчера; из-за неё заказ не задерживаем.
+            cost = await asyncio.wait_for(client.calc_cost(
                 tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
                 phone=phone, source_time=now_tm(),
                 src=(body.src.lat, body.src.lon), dst=(body.dst.lat, body.dst.lon),
-                distance_km=km)
+                distance_km=km), timeout=4)
             if cost.get("sum") is not None:
                 price_note = f"Цена в приложении: {cost['sum']} сум, ~{km:g} км."
-        except TMError:
+        except (TMError, TMUnavailable, asyncio.TimeoutError):
             price_note = f"~{km:g} км."
-    order_id = await client.create_order(
+    try:
+        order_id = await _create_in_tm(client, body, phone, name, price_note)
+    except (TMUnavailable, TMError) as exc:
+        # Такси-Мастер мог создать заказ, но ответ не дошёл (долго отвечал), или
+        # клиент нажал «Заказать» повторно и TM отклонил дубль. Тогда заказ уже
+        # есть — находим его и отдаём приложению вместо ошибки.
+        found = await current_order_id(client, phone)
+        if found is None:
+            raise
+        log.warning("Заказ %s найден после сбоя создания (%s: %s)",
+                    found, type(exc).__name__, exc)
+        order_id = found
+    save_order(order_id, phone, body.tariff_id)
+    return {"order_id": order_id}
+
+
+async def current_order_id(client: TMClient, phone: str) -> int | None:
+    """Текущий (не предварительный) заказ номера в Такси-Мастере."""
+    try:
+        orders = await client.current_orders(phone)
+    except (TMError, TMUnavailable):
+        return None
+    for o in orders:
+        order_id = o.get("order_id") or o.get("id")
+        if order_id and not o.get("is_prior"):
+            return int(order_id)
+    return None
+
+
+async def _create_in_tm(client: TMClient, body: "OrderIn", phone: str, name: str,
+                        price_note: str) -> int:
+    return await client.create_order(
         tariff_id=body.tariff_id, crew_group_id=settings.crew_group_id,
         phone=phone, customer=name, source_time=now_tm(),
         addresses=[address(body.src, "Точка на карте (подача)")]
@@ -753,8 +786,6 @@ async def create_order(body: OrderIn, phone: str = Depends(current_phone),
                                      price_note, body.comment.strip()) if x),
         attribute_ids=settings.order_attribute_ids,
     )
-    save_order(order_id, phone, body.tariff_id)
-    return {"order_id": order_id}
 
 
 async def own_order(order_id: int, phone: str, client: TMClient) -> dict[str, Any] | None:

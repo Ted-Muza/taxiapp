@@ -28,6 +28,9 @@ SECRET = "test-secret"
 calls: list[tuple[str, object]] = []
 
 
+flags: dict[str, str] = {}
+
+
 def fake_tm(request: httpx.Request) -> httpx.Response:
     name = request.url.path.rsplit("/", 1)[-1]
     signed = request.url.query.decode() if request.method == "GET" else request.content.decode()
@@ -55,6 +58,10 @@ def fake_tm(request: httpx.Request) -> httpx.Response:
         return ok({"sum": 6800 if body["tariff_id"] == 46 else 9000})
     if name == "create_order2":
         calls.append((name, json.loads(request.content)))
+        if flags.get("create") == "timeout":
+            raise httpx.ReadTimeout("TM is slow", request=request)
+        if flags.get("create") == "duplicate":
+            return httpx.Response(200, json={"code": 102, "descr": "Duplicate order", "data": {}})
         return ok({"order_id": 225686})
     if name == "get_order_state":
         if request.url.params["order_id"] != "225686":
@@ -484,3 +491,15 @@ def test_login_tarvuz_respects_allow_list(client, monkeypatch):
                         go_reply(200, {"id": "c2", "phone": "+998911111111", "name": "X"}))
     r = client.post("/api/login/tarvuz", json={"go_token": "go-session-token-123"})
     assert r.status_code == 403
+
+
+def test_order_found_when_tm_answers_too_late(client):
+    """TM создал заказ, но ответ не дошёл: приложение всё равно получает заказ."""
+    for mode in ("timeout", "duplicate"):
+        flags["create"] = mode
+        try:
+            r = client.post("/api/orders", json={**ROUTE, "tariff_id": 46}, headers=auth(client))
+        finally:
+            flags.clear()
+        assert r.status_code == 200, (mode, r.text)
+        assert r.json() == {"order_id": 777}
